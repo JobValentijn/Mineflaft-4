@@ -1,0 +1,2264 @@
+<!doctype html>
+<html lang="nl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Mineflaft 4</title>
+<meta name="claude:search" content="Mineflaft 4 is a 3D voxel sandbox game in Dutch with survival and creative modes. Explore, mine, craft, build Minewire circuits, dodge the Magma-Kever and travel to the Aether. Touch and keyboard controls, Minecraft-like style.">
+<style>
+/* Layout: fullscreen canvas, HUD overlay, one panel for menus */
+:root{color-scheme:dark;--ink:#f4f1e4;--stone:#22272e;--slot:#3a424cd9;--edge:#11151a;--lava:#ff8a2a;--wire:#38e0c8}
+html,body{margin:0;height:100%;overflow:hidden;background:#0d1117;color:var(--ink);font-family:ui-monospace,Menlo,Consolas,monospace;touch-action:none;user-select:none;-webkit-user-select:none}
+#game{position:fixed;inset:0;width:100%;height:100%;display:block}
+button{font:inherit;color:var(--ink);background:var(--slot);border:3px solid var(--edge);box-shadow:inset 2px 2px 0 #ffffff30,inset -2px -2px 0 #0006;cursor:pointer;touch-action:none}
+button:focus-visible{outline:3px solid var(--wire)}
+#water-tint,#hurt{position:fixed;inset:0;pointer-events:none}
+#water-tint{background:#1650a066}
+#hurt{background:radial-gradient(transparent 40%,#c0101899);opacity:0;transition:opacity .25s}
+#crosshair{position:fixed;left:50%;top:50%;width:18px;height:18px;margin:-9px;background:linear-gradient(#fff,#fff) center/2px 100% no-repeat,linear-gradient(#fff,#fff) center/100% 2px no-repeat;mix-blend-mode:difference;pointer-events:none}
+#info{position:fixed;left:10px;top:calc(8px + env(safe-area-inset-top,0px));font-size:12px;text-shadow:1px 1px 0 #000;white-space:pre;pointer-events:none}
+#toast{position:fixed;left:8%;right:8%;top:18%;text-align:center;text-shadow:2px 2px 0 #000;pointer-events:none}
+#top-buttons{position:fixed;right:10px;top:calc(8px + env(safe-area-inset-top,0px));display:flex;gap:8px;z-index:3}
+#top-buttons button{padding:8px 10px}
+#bottom{position:fixed;left:50%;bottom:calc(8px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);z-index:3;width:min(96vw,500px)}
+#stats{display:flex;justify-content:space-between;font-size:18px;text-shadow:1px 1px 0 #000}
+#hearts{color:#ff4d5a}#air{color:#7fd4ff}
+#hotbar{display:grid;grid-template-columns:repeat(9,1fr);gap:2px}
+.slot{position:relative;aspect-ratio:1;padding:0;min-width:0;background:var(--slot);border:2px solid var(--edge)}
+.slot.sel{border-color:var(--lava);box-shadow:0 0 0 2px var(--lava)}
+.slot img{width:78%;height:78%;image-rendering:pixelated;pointer-events:none}
+.slot b{position:absolute;right:2px;bottom:0;font-size:11px;text-shadow:1px 1px 0 #000;pointer-events:none}
+#touch button{position:fixed;width:66px;height:66px;border-radius:50%;font-size:12px;z-index:2;opacity:.82}
+#stick{position:fixed;left:24px;bottom:96px;width:128px;height:128px;border-radius:50%;border:3px solid #fff6;background:#0004;z-index:2}
+#knob{position:absolute;left:35px;top:35px;width:52px;height:52px;border-radius:50%;background:#fffa;pointer-events:none}
+#btn-jump{right:18px;bottom:96px}#btn-down{right:18px;bottom:172px}
+#btn-break{right:94px;bottom:134px}#btn-place{right:94px;bottom:210px}#btn-use{right:18px;bottom:248px}
+body:not(.touch) #touch{display:none}
+@media (max-width:520px){#stick{bottom:80px;left:12px}#btn-jump{bottom:80px}#btn-down{bottom:154px}#btn-break{bottom:116px}#btn-place{bottom:190px}#btn-use{bottom:228px}}
+.screen{position:fixed;inset:0;z-index:5;display:flex;background:#0b0f14d9;overflow:auto;touch-action:pan-y}
+.box{margin:auto;padding:20px 16px;width:min(100% - 32px,560px)}
+h1{font-size:clamp(36px,11vw,68px);margin:0;letter-spacing:-.02em;text-shadow:4px 4px 0 #000}h1 span{color:var(--lava)}
+h2{margin:0 0 10px;font-size:20px}h3{font-size:14px;color:var(--wire);margin:16px 0 6px}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0}
+.row button{padding:12px 16px;touch-action:manipulation}
+.small{font-size:12px;opacity:.8;line-height:1.6}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:3px}
+.grid .slot{touch-action:pan-y}
+.recipe{display:flex;width:100%;gap:10px;align-items:center;text-align:left;padding:6px;margin-bottom:4px;touch-action:pan-y}
+.recipe img{width:32px;height:32px;image-rendering:pixelated}
+.recipe:disabled{opacity:.4}
+[hidden]{display:none!important}
+#hurt::before{content:''}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;background:radial-gradient(transparent 60%,#00000059);z-index:1}
+#info,#crosshair,#toast{z-index:2}
+</style>
+<canvas id="game"></canvas>
+<div id="water-tint" hidden></div>
+<div id="hurt"></div>
+<div id="hud" hidden>
+  <div id="crosshair"></div>
+  <div id="info"></div>
+  <div id="toast"></div>
+  <div id="bottom">
+    <div id="stats"><div id="hearts"></div><div id="air"></div></div>
+    <div id="hotbar"></div>
+  </div>
+  <div id="top-buttons">
+    <button id="btn-inv" type="button">Inventaris</button>
+    <button id="btn-menu" type="button">Menu</button>
+  </div>
+  <div id="touch">
+    <div id="stick"><div id="knob"></div></div>
+    <button id="btn-jump" type="button">Spring</button>
+    <button id="btn-down" type="button">Duik</button>
+    <button id="btn-break" type="button">Sloop</button>
+    <button id="btn-place" type="button">Bouw</button>
+    <button id="btn-use" type="button">Gebruik</button>
+  </div>
+</div>
+<div id="panel" class="screen" hidden></div>
+<div id="start" class="screen">
+  <div class="box">
+    <h1>Mineflaft <span>4</span></h1>
+    <p>Overwereld, Aether, Minewire, physics en de Magma-Kever.</p>
+    <div class="row">
+      <button type="button" data-start="survival">Survival</button>
+      <button type="button" data-start="creative">Creative</button>
+    </div>
+    <div class="row"><button type="button" id="btn-continue" hidden>Verder spelen</button></div>
+    <p class="small">Toetsen: WASD lopen, spatie springen, Shift duiken, linkermuis slopen, rechtermuis bouwen of gebruiken, E inventaris, 1 t/m 9 hotbar, F vliegen (Creative), Esc menu.</p>
+    <p id="error" class="small"></p>
+  </div>
+</div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ===== js/core.js =====
+// Kern: gedeelde naamruimte, constanten en wiskunde.
+window.MF = {
+  CHUNK: 16,
+  HEIGHT: 80,
+  SEA: 30,
+  state: { mode: 'creative', running: false, paused: true, time: 0.3, seed: 1, renderDist: 4 },
+  dimensions: {},
+  registerDimension(id, def) { MF.dimensions[id] = Object.assign({ id }, def); }
+};
+
+MF.hash = (x, y, z) => {
+  let h = (x * 374761393 + y * 668265263 + z * 1442695041 + MF.state.seed * 1274126177) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const fade = t => t * t * (3 - 2 * t);
+
+MF.noise2 = (x, z) => {
+  const xi = Math.floor(x), zi = Math.floor(z), u = fade(x - xi), v = fade(z - zi);
+  return lerp(lerp(MF.hash(xi, 0, zi), MF.hash(xi + 1, 0, zi), u),
+              lerp(MF.hash(xi, 0, zi + 1), MF.hash(xi + 1, 0, zi + 1), u), v);
+};
+
+MF.noise3 = (x, y, z) => {
+  const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+  const u = fade(x - xi), v = fade(y - yi), w = fade(z - zi), h = MF.hash;
+  return lerp(
+    lerp(lerp(h(xi, yi, zi), h(xi + 1, yi, zi), u), lerp(h(xi, yi + 1, zi), h(xi + 1, yi + 1, zi), u), v),
+    lerp(lerp(h(xi, yi, zi + 1), h(xi + 1, yi, zi + 1), u), lerp(h(xi, yi + 1, zi + 1), h(xi + 1, yi + 1, zi + 1), u), v), w);
+};
+
+MF.key = (x, y, z) => x + ',' + y + ',' + z;
+// Horizontale richtingen: 0 = -z, 1 = +x, 2 = +z, 3 = -x
+MF.DIRS = [[0, 0, -1], [1, 0, 0], [0, 0, 1], [-1, 0, 0]];
+MF.NEIGHBORS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+</script>
+<script>
+// ===== js/blocks.js =====
+// Blokkenregister en zelfgetekende 32x32 textures.
+// Nieuw blok toevoegen: MF.addBlock('naam', 'Label', { tex: ['#kleur', 'patroon'], ... })
+(() => {
+  const TS = 64, CELL = 128, PADPX = 32, COLS = 16;
+  const atlas = document.createElement('canvas');
+  atlas.width = atlas.height = CELL * COLS;
+  const g = atlas.getContext('2d');
+  const work = document.createElement('canvas'); work.width = work.height = TS;
+  const wg = work.getContext('2d');
+  let tile = 0;
+
+  MF.blocks = [{ name: 'air', label: 'Lucht', solid: false, opaque: false, light: 0 }];
+  MF.id = { air: 0 };
+  MF.atlas = atlas;
+  MF.ATLAS_COLS = COLS;
+  MF.TEX = { TS, CELL, PADPX };
+
+  const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const clamp = v => Math.max(0, Math.min(1, v));
+  function rnd(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+  // Naadloze ruis: het raster herhaalt zich na "cells" vakjes.
+  function noise(seed, x, y, cells) {
+    const h = (i, j) => { let n = (((i % cells) + cells) % cells) * 374761 + (((j % cells) + cells) % cells) * 668265 + seed * 97531; n = Math.imul(n ^ (n >>> 13), 1103515245); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+    const fx = x * cells / TS, fy = y * cells / TS, i = Math.floor(fx), j = Math.floor(fy);
+    let u = fx - i, v = fy - j; u = u * u * (3 - 2 * u); v = v * v * (3 - 2 * v);
+    return (h(i, j) * (1 - u) + h(i + 1, j) * u) * (1 - v) + (h(i, j + 1) * (1 - u) + h(i + 1, j + 1) * u) * v;
+  }
+  const fbm = (s, x, y, c = 4) => noise(s, x, y, c) * 0.5 + noise(s + 1, x, y, c * 2) * 0.3 + noise(s + 2, x, y, c * 4) * 0.2;
+  // Naadloze Voronoi: afstand tot dichtste en op een na dichtste punt.
+  function cellsAt(pts, x, y) {
+    let a = 1e9, b = 1e9, id = 0, dx = 0, dy = 0;
+    pts.forEach((p, i) => {
+      let ex = x - p[0], ey = y - p[1];
+      ex -= Math.round(ex / TS) * TS; ey -= Math.round(ey / TS) * TS;
+      const d = Math.hypot(ex, ey);
+      if (d < a) { b = a; a = d; id = i; dx = ex; dy = ey; } else if (d < b) b = d;
+    });
+    return { a, edge: b - a, id, dx, dy };
+  }
+  const points = (r, n) => { const k = Math.ceil(Math.sqrt(n)), s = TS / k; return Array.from({ length: n }, (_, i) => [(i % k + 0.15 + r() * 0.7) * s, (Math.floor(i / k) + 0.15 + r() * 0.7) * s]); };
+
+  function draw([color, pattern = 'noise', accent = '#ffffff']) {
+    const t = tile++, r = rnd(t * 977 + 13), seed = t * 31 + 7;
+    const base = rgb(color), acc = accent[0] === '#' ? rgb(accent) : base;
+    wg.clearRect(0, 0, TS, TS);
+    // Per pixel: fn(x,y) geeft [kleur, helderheid, alpha] of null.
+    const paint = fn => {
+      const img = wg.getImageData(0, 0, TS, TS), d = img.data;
+      for (let y = 0; y < TS; y++) for (let x = 0; x < TS; x++) {
+        const out = fn(x, y);
+        if (!out) continue;
+        const [c, f = 1, a = 1] = out, i = (y * TS + x) * 4;
+        d[i] = c[0] * f; d[i + 1] = c[1] * f; d[i + 2] = c[2] * f; d[i + 3] = a * 255;
+      }
+      wg.putImageData(img, 0, 0);
+    };
+    const grain = (x, y, amt = 0.3) => 1 - amt / 2 + fbm(seed, x, y, 4) * amt + (noise(seed + 9, x, y, 32) - 0.5) * 0.14;
+    const rect = (x, y, w, h, c) => { wg.fillStyle = c; wg.fillRect(x, y, w, h); };
+    const css = (c, f = 1, a = 1) => `rgba(${Math.min(255, c[0] * f) | 0},${Math.min(255, c[1] * f) | 0},${Math.min(255, c[2] * f) | 0},${a})`;
+    const rock = () => { const pts = points(r, 9); paint((x, y) => { const v = cellsAt(pts, x, y); const crack = v.edge < 1.6 && noise(seed + 4, x, y, 8) > 0.55; return [base, grain(x, y, 0.42) * (crack ? 0.72 : 1) + clamp((-v.dx - v.dy) / 40) * 0.06]; }); };
+    // Bolle steentjes met voegen en licht van linksboven.
+    const stones = (n, mortar) => { const pts = points(r, n), tone = pts.map(() => 0.82 + r() * 0.34); paint((x, y) => { const v = cellsAt(pts, x, y); if (v.edge < 2.6) return [base, mortar * grain(x, y)]; return [base, tone[v.id] * grain(x, y, 0.22) * (1 - (v.dx + v.dy) / 70) * (v.edge < 5 ? 0.88 : 1)]; }); };
+
+    if (pattern === 'noise') {
+      if (color === '#8b8f94') rock();
+      else if (color === '#8a5f3c') { const pts = points(r, 25); paint((x, y) => { const v = cellsAt(pts, x, y), pebble = v.id % 4 === 0 && v.a < 3.6; return [pebble ? [165, 140, 112] : base, pebble ? 1 - (v.dx + v.dy) / 18 : grain(x, y, 0.55)]; }); }
+      else if (color === '#dfcf94') paint((x, y) => [base, grain(x, y, 0.14) + Math.sin((y + fbm(seed + 5, x, y, 4) * 18) * Math.PI / 8) * 0.045]);
+      else paint((x, y) => [base, grain(x, y, 0.2)]);
+    } else if (pattern === 'ore') {
+      if (color === '#8b8f94' || color === '#d8dde6') rock(); else paint((x, y) => [base, grain(x, y, 0.5)]);
+      const pts = points(r, 9).filter(() => r() > 0.25);
+      paint((x, y) => {
+        const v = cellsAt(pts, x, y), size = 5 + noise(seed + 3, x, y, 8) * 4;
+        if (v.a > size + 1.6) return null;
+        if (v.a > size) return [base, 0.55];
+        const facet = v.dx + v.dy < -3 ? 1.45 : v.dx - v.dy > 2 ? 0.95 : v.dx + v.dy > 4 ? 0.68 : 1.12;
+        return [acc, facet];
+      });
+    } else if (pattern === 'grassside') {
+      paint((x, y) => [base, grain(x, y, 0.5)]);
+      paint((x, y) => { const depth = 12 + noise(seed + 2, x, 0, 16) * 12 + noise(seed + 6, x, 0, 32) * 7; return y < depth ? [acc, (1.18 - y / 70) * grain(x, y, 0.3)] : y < depth + 3 ? [base, 0.65] : null; });
+    } else if (pattern === 'bark') {
+      paint((x, y) => { const n = fbm(seed, x * 4 % TS, y, 4), groove = Math.sin((x + n * 14) * Math.PI / 8); return [base, 0.82 + groove * 0.2 + noise(seed + 8, x, y, 32) * 0.22 - (groove < -0.85 ? 0.18 : 0)]; });
+    } else if (pattern === 'rings') {
+      paint((x, y) => { const d = Math.hypot(x - 31.5, y - 31.5) + fbm(seed, x, y, 4) * 5; return d > 31 ? [base, 0.55 * grain(x, y)] : [base, 0.93 + Math.sin(d * 1.25) * 0.13 + (noise(seed + 2, x, y, 32) - 0.5) * 0.1]; });
+    } else if (pattern === 'planks') {
+      paint((x, y) => { const row = y >> 4, seam = (row * 23 + 9) % TS, fibre = fbm(seed + row * 5, x, (y * 4) % TS, 4); const line = y % 16 < 2 || (x >= seam && x < seam + 2); return [base, line ? 0.55 : (0.86 + (row % 3) * 0.07 + Math.sin(fibre * 22) * 0.08) * (y % 16 === 2 ? 1.16 : y % 16 === 15 ? 0.84 : 1)]; });
+      for (let row = 0; row < 4; row++) for (const off of [5, 59]) { const x = ((row * 23 + 9) % TS + off) % TS; rect(x, row * 16 + 7, 2, 2, css(base, 0.45)); }
+    } else if (pattern === 'bricks') {
+      if (color === '#7d8085') stones(12, 0.5);
+      else paint((x, y) => { const row = y >> 4, bx = (x + (row % 2) * 16) % TS, col = bx >> 5, mortar = y % 16 < 2 || bx % 32 < 2; if (mortar) return [color === '#a8503f' ? [198, 186, 172] : base, color === '#a8503f' ? grain(x, y) : 0.62]; const tone = 0.86 + noise(seed + 11, col * 8 + 3, row * 8 + 3, 8) * 0.3; return [base, tone * grain(x, y, 0.3) * (y % 16 === 2 || bx % 32 === 2 ? 1.18 : y % 16 === 15 || bx % 32 === 31 ? 0.76 : 1)]; });
+    } else if (pattern === 'leaves') {
+      paint((x, y) => fbm(seed + 20, x, y, 8) > 0.4 ? [base, 0.5 * grain(x, y)] : null);
+      for (let i = 0; i < 130; i++) {
+        const x = r() * TS, y = r() * TS, f = 0.7 + r() * 0.65, ang = r() * 3.14;
+        for (const ox of [-TS, 0, TS]) for (const oy of [-TS, 0, TS]) {
+          wg.fillStyle = css(base, f); wg.beginPath(); wg.ellipse(x + ox, y + oy, 6, 3.2, ang, 0, 7); wg.fill();
+          wg.strokeStyle = css(base, f * 1.35); wg.beginPath(); wg.moveTo(x + ox - Math.cos(ang) * 4, y + oy - Math.sin(ang) * 4); wg.lineTo(x + ox + Math.cos(ang) * 4, y + oy + Math.sin(ang) * 4); wg.stroke();
+        }
+      }
+    } else if (pattern === 'glass') {
+      paint((x, y) => { const e = Math.min(x, y, 63 - x, 63 - y); if (e < 3) return [base, e === 0 ? 0.7 : 1]; const s = x + y; return (s > 34 && s < 40) || (s > 46 && s < 49) ? [[255, 255, 255], 1] : null; });
+    } else if (pattern === 'plant') {
+      wg.lineCap = 'round';
+      for (let i = 0; i < 11; i++) { const x = 10 + r() * 44, h = 24 + r() * 32, bend = (r() - 0.5) * 22; wg.strokeStyle = css([72, 150, 56], 0.7 + r() * 0.65); wg.lineWidth = 2.5 + r() * 1.5; wg.beginPath(); wg.moveTo(32 + (x - 32) * 0.5, 64); wg.quadraticCurveTo(x, 64 - h * 0.6, x + bend, 64 - h); wg.stroke(); }
+      if (color !== '#6cbf48') for (const [x, y] of [[22, 22], [42, 14], [38, 34]]) { for (let k = 0; k < 6; k++) { wg.fillStyle = css(base, 0.9 + (k % 2) * 0.25); wg.beginPath(); wg.ellipse(x + Math.cos(k) * 5, y + Math.sin(k) * 5, 5, 3.4, k, 0, 7); wg.fill(); } rect(x - 2, y - 2, 5, 5, '#ffe36a'); }
+    } else if (pattern === 'torch') {
+      for (let x = 27; x < 37; x++) rect(x, 24, 1, 40, css([130, 92, 54], 1.25 - (x - 27) * 0.07));
+      const glow = wg.createRadialGradient(32, 17, 1, 32, 17, 15); glow.addColorStop(0, '#ffffff'); glow.addColorStop(0.35, css(base, 1.3)); glow.addColorStop(1, css(base, 1, 0));
+      wg.fillStyle = glow; wg.fillRect(16, 2, 32, 30); rect(27, 16, 10, 12, css(base)); rect(29, 16, 6, 6, '#fff7c8');
+    } else if (pattern === 'wire') {
+      paint((x, y) => { const d = Math.min(Math.abs(x - 31.5), Math.abs(y - 31.5)), mid = Math.hypot(x - 31.5, y - 31.5) < 12; return d < 6 || mid ? [base, (mid ? 1.25 : 1.2 - d / 16) * (0.8 + noise(seed, x, y, 16) * 0.4)] : null; });
+    } else if (pattern === 'plate' || pattern === 'lamp') {
+      paint((x, y) => { const e = Math.min(x, y, 63 - x, 63 - y), lit = x < y ? (x < 63 - y ? 1.3 : 0.7) : (y < 63 - x ? 1.3 : 0.7); let f = grain(x, y, 0.16); if (e < 6) f *= lit; if (pattern === 'lamp') { const d = Math.hypot(x - 31.5, y - 31.5); f *= e < 6 ? 0.6 : (x % 18 < 3 || y % 18 < 3) ? 0.62 : 1.3 - d / 70; } return [base, f]; });
+      for (const [x, y] of [[9, 9], [51, 9], [9, 51], [51, 51]]) { rect(x, y, 4, 4, css(base, 0.55)); rect(x, y, 2, 2, css(base, 1.4)); }
+    } else if (pattern === 'repeater') {
+      paint((x, y) => [base, grain(x, y, 0.2)]); rect(28, 12, 8, 44, accent); wg.fillStyle = accent; wg.beginPath(); wg.moveTo(32, 4); wg.lineTo(48, 24); wg.lineTo(16, 24); wg.fill();
+    } else if (pattern === 'lever') {
+      paint((x, y) => y >= 48 && x >= 16 && x < 48 ? [[125, 128, 134], grain(x, y, 0.4) * (y < 51 ? 1.3 : 1)] : null);
+      const to = accent === 'on' ? 48 : 16; wg.lineCap = 'round'; wg.strokeStyle = '#8a6237'; wg.lineWidth = 6; wg.beginPath(); wg.moveTo(32, 50); wg.lineTo(to, 16); wg.stroke(); rect(to - 6, 8, 12, 12, css(base)); rect(to - 4, 10, 4, 4, '#ffffffaa');
+    } else if (pattern === 'solar') {
+      paint((x, y) => { const gx = x % 20, gy = y % 20; return gx < 3 || gy < 3 ? [[200, 206, 214], 1] : [base, 0.8 + (gx + gy) / 45 + ((x - y + 64) % 40 < 6 ? 0.5 : 0)]; });
+    } else if (pattern === 'boom') {
+      paint((x, y) => [y >= 22 && y < 42 ? [236, 232, 220] : base, grain(x, y, 0.2) * (x % 16 < 2 ? 0.65 : 1.05 - (x % 16) / 90)]);
+      wg.fillStyle = '#222'; wg.font = 'bold 18px monospace'; wg.textAlign = 'center'; wg.fillText('KNAL', 32, 38);
+    }
+
+    // In de atlas zetten met herhaalde rand, zodat mipmaps niet doorlekken.
+    const cx = (t % COLS) * CELL, cy = Math.floor(t / COLS) * CELL;
+    g.save(); g.beginPath(); g.rect(cx, cy, CELL, CELL); g.clip();
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) g.drawImage(work, cx + PADPX + i * TS, cy + PADPX + j * TS);
+    g.restore();
+    return t;
+  }
+
+  MF.addBlock = (name, label, o) => {
+    const def = Object.assign({ name, label, solid: true, opaque: true, shape: 'cube', light: 0, hard: 1, drop: name }, o);
+    const side = draw(o.tex), top = o.top ? draw(o.top) : side, bottom = o.bottom ? draw(o.bottom) : top;
+    def.tiles = [side, side, top, bottom, side, side]; // +x -x +y -y +z -z
+    MF.id[name] = MF.blocks.length;
+    MF.blocks.push(def);
+  };
+
+  const B = MF.addBlock;
+  const thin = { solid: false, opaque: false, shape: 'flat', hard: 0.1 };
+  const cross = { solid: false, opaque: false, shape: 'cross', hard: 0.1 };
+  // Natuur
+  B('grass', 'Gras', { tex: ['#8a5f3c', 'grassside', '#5faa3c'], top: ['#5faa3c'], bottom: ['#8a5f3c'], drop: 'dirt', hard: 0.6 });
+  B('dirt', 'Aarde', { tex: ['#8a5f3c'], hard: 0.5 });
+  B('stone', 'Steen', { tex: ['#8b8f94'], drop: 'cobble', hard: 1.8, tool: 'pickaxe' });
+  B('cobble', 'Keisteen', { tex: ['#7d8085', 'bricks'], hard: 2, tool: 'pickaxe' });
+  B('bedrock', 'Grondrots', { tex: ['#333338'], hard: Infinity });
+  B('sand', 'Zand', { tex: ['#dfcf94'], falls: true, hard: 0.5 });
+  B('sandstone', 'Zandsteen', { tex: ['#cdb877', 'bricks'], hard: 1.2, tool: 'pickaxe' });
+  B('snow', 'Sneeuw', { tex: ['#eef4fa'], hard: 0.4 });
+  B('log', 'Boomstam', { tex: ['#6e4b2a', 'bark'], top: ['#b8905a', 'rings'], hard: 1.4, tool: 'axe' });
+  B('leaves', 'Bladeren', { tex: ['#3e8a34', 'leaves'], opaque: false, hard: 0.2, drop: 'leaves' });
+  B('planks', 'Planken', { tex: ['#b8905a', 'planks'], hard: 1.2, tool: 'axe' });
+  B('glass', 'Glas', { tex: ['#d6f2ff', 'glass'], opaque: false, hard: 0.3 });
+  B('bricks', 'Bakstenen', { tex: ['#a8503f', 'bricks'], hard: 2, tool: 'pickaxe' });
+  B('water', 'Water', { tex: ['#3a7bd5'], fluid: 'water', level: 7, solid: false, opaque: false, liquid: true, hard: Infinity, drop: null });
+  B('lava', 'Lava', { tex: ['#f4661b', 'ore', '#ffc22a'], fluid: 'lava', level: 7, solid: false, opaque: false, liquid: true, light: 14, hard: Infinity, drop: null });
+  B('obsidian', 'Obsidiaan', { tex: ['#241a38'], hard: 6, tool: 'pickaxe' });
+  B('basalt', 'Basalt', { tex: ['#45414a', 'bark'], hard: 2, tool: 'pickaxe' });
+  B('tallgrass', 'Graspol', Object.assign({ tex: ['#6cbf48', 'plant'], drop: null }, cross));
+  B('flower', 'Bloem', Object.assign({ tex: ['#e8483f', 'plant'] }, cross));
+  B('gravel', 'Grind', { tex: ['#8d8781', 'bricks'], hard: 0.6, falls: true });
+  // Stromend water en lava: niveau 6 (vol) tot 1 (dun laagje).
+  for (let level = 6; level >= 1; level--) {
+    for (const [fluid, extra] of [['water', {}], ['lava', { light: 13 }]]) {
+      const base = MF.blocks[MF.id[fluid]];
+      MF.id[fluid + '_' + level] = MF.blocks.length;
+      MF.blocks.push(Object.assign({}, base, extra, { name: fluid + '_' + level, level, hidden: true }));
+    }
+  }
+  // Ertsen
+  const ore = (n, l, c, drop) => B(n, l, { tex: ['#8b8f94', 'ore', c], hard: 2.4, tool: 'pickaxe', drop: drop || n });
+  ore('coal_ore', 'Kolenerts', '#24242a', 'coal');
+  ore('iron_ore', 'IJzererts', '#d9a57e');
+  ore('gold_ore', 'Gouderts', '#ffd23a');
+  ore('wire_ore', 'Minewire-erts', '#38e0c8', 'wire');
+  ore('crystal_ore', 'Kristalerts', '#c07bff', 'crystal');
+  B('glowstone', 'Glowstone', { tex: ['#e8b84a', 'ore', '#fff0a0'], light: 15, hard: 0.5 });
+  // Aether
+  B('aether_grass', 'Aethergras', { tex: ['#cfd6dc', 'grassside', '#8fe0b0'], top: ['#8fe0b0'], bottom: ['#cfd6dc'], drop: 'holystone', hard: 0.6 });
+  B('holystone', 'Lichtsteen', { tex: ['#d8dde6'], hard: 1.6, tool: 'pickaxe' });
+  B('gold_leaves', 'Goudbladeren', { tex: ['#f2c94c', 'leaves'], opaque: false, light: 7, hard: 0.2 });
+  B('sky_log', 'Hemelstam', { tex: ['#d9d2c4', 'bark'], top: ['#efe6d0', 'rings'], hard: 1.4, tool: 'axe' });
+  B('white_bricks', 'Witte stenen', { tex: ['#f3f3f0', 'bricks'], hard: 2, tool: 'pickaxe' });
+  B('gold_block', 'Goudblok', { tex: ['#f7cd45', 'plate'], hard: 2, tool: 'pickaxe' });
+  B('ambrosium_ore', 'Ambrosium-erts', { tex: ['#d8dde6', 'ore', '#ffe45c'], light: 5, hard: 2, tool: 'pickaxe', drop: 'ambrosium' });
+  B('sky_flower', 'Hemelbloem', Object.assign({ tex: ['#8ae8ff', 'plant'], light: 9 }, cross));
+  B('aether_portal', 'Aetherportaal', { tex: ['#78b8ff', 'ore', '#ffffff'], solid: false, opaque: false, liquid: false, light: 11, hard: Infinity, drop: null, hidden: true });
+  // Minewire-signalen
+  B('wire_dust', 'Minewire-stof', Object.assign({ tex: ['#14685f', 'wire'], drop: 'wire' }, thin, { hidden: true }));
+  B('wire_dust_on', 'Minewire-stof (aan)', Object.assign({ tex: ['#4dffe4', 'wire'], light: 3, drop: 'wire' }, thin, { hidden: true }));
+  B('wire_pipe', 'Ingegraven kabelblok', { tex: ['#50565e', 'wire'], hard: 1 });
+  B('lever', 'Hendel', Object.assign({ tex: ['#c33', 'lever', 'off'] }, cross));
+  B('lever_on', 'Hendel (aan)', Object.assign({ tex: ['#4dffe4', 'lever', 'on'], drop: 'lever' }, cross, { hidden: true }));
+  B('button', 'Knop', Object.assign({ tex: ['#9a9da3', 'plate'], height: 0.2, inset: 0.32 }, thin));
+  B('button_on', 'Knop (aan)', Object.assign({ tex: ['#4dffe4', 'plate'], height: 0.08, inset: 0.32, drop: 'button' }, thin, { hidden: true }));
+  B('plate', 'Drukplaat', Object.assign({ tex: ['#b8905a', 'plate'], height: 0.12, inset: 0.06 }, thin));
+  B('plate_on', 'Drukplaat (aan)', Object.assign({ tex: ['#b8905a', 'plate'], height: 0.04, inset: 0.06, drop: 'plate' }, thin, { hidden: true }));
+  B('wire_torch', 'Minewire-fakkel', Object.assign({ tex: ['#4dffe4', 'torch'], light: 7 }, cross));
+  B('wire_torch_off', 'Minewire-fakkel (uit)', Object.assign({ tex: ['#23504b', 'torch'], drop: 'wire_torch' }, cross, { hidden: true }));
+  B('torch', 'Fakkel', Object.assign({ tex: ['#ff9a2a', 'torch'], light: 14 }, cross));
+  B('repeater', 'Herhaler', Object.assign({ tex: ['#b9bcc2', 'repeater', '#2a5b56'], height: 0.14 }, thin));
+  B('repeater_on', 'Herhaler (aan)', Object.assign({ tex: ['#b9bcc2', 'repeater', '#13e8c8'], height: 0.14, drop: 'repeater' }, thin, { hidden: true }));
+  B('lamp', 'Signaallamp', { tex: ['#6b5638', 'lamp'], hard: 0.5 });
+  B('lamp_on', 'Signaallamp (aan)', { tex: ['#ffd98a', 'lamp'], light: 15, hard: 0.5, drop: 'lamp', hidden: true });
+  B('boom', 'Knalblok', { tex: ['#c4372e', 'boom'], hard: 0.3 });
+  // Minewire-energie
+  B('solar', 'Zonnepaneel', { tex: ['#50565e'], top: ['#1d3f7a', 'solar'], hard: 1 });
+  B('cable', 'Energiekabel', Object.assign({ tex: ['#d9772b', 'wire'], height: 0.1 }, thin));
+  B('battery', 'Batterij', { tex: ['#3a8f4f', 'plate'], hard: 1 });
+  B('elamp', 'Elektrische lamp', { tex: ['#596270', 'lamp'], hard: 0.5 });
+  B('elamp_on', 'Elektrische lamp (aan)', { tex: ['#dff6ff', 'lamp'], light: 15, hard: 0.5, drop: 'elamp', hidden: true });
+})();
+</script>
+<script>
+// ===== js/items.js =====
+// Items, gereedschap, wapens, uitrusting en craftingrecepten.
+(() => {
+  MF.items = {};
+  const iconCache = {};
+  MF.addItem = (id, label, o = {}) => { MF.items[id] = Object.assign({ id, label }, o); };
+
+  MF.blocks.forEach(b => { if (b.name !== 'air' && !b.hidden) MF.addItem(b.name, b.label, { block: b.name }); });
+
+  MF.addItem('stick', 'Stok', { art: 'stick', color: '#8a6237' });
+  MF.addItem('coal', 'Steenkool', { art: 'lump', color: '#2b2b30' });
+  MF.addItem('iron', 'IJzerstaaf', { art: 'bar', color: '#d9dde2' });
+  MF.addItem('gold', 'Goudstaaf', { art: 'bar', color: '#ffd23a' });
+  MF.addItem('wire', 'Minewire-stof', { art: 'lump', color: '#38e0c8', block: 'wire_dust' });
+  MF.addItem('crystal', 'Kristal', { art: 'gem', color: '#c07bff' });
+  MF.addItem('ambrosium', 'Ambrosium', { art: 'gem', color: '#ffe45c', heal: 4 });
+  MF.addItem('apple', 'Appel', { art: 'lump', color: '#e03c32', heal: 4 });
+  MF.addItem('bucket', 'Emmer', { art: 'bucket', color: '#c9ced6' });
+  MF.addItem('water_bucket', 'Emmer water', { art: 'bucket', color: '#3a7bd5' });
+  MF.addItem('beetle_shell', 'Keverschild', { art: 'gem', color: '#ff7a1a' });
+  MF.addItem('beetle_egg', 'Magma-Kever oproepen', { art: 'lump', color: '#ff5a14', spawn: 'magma_beetle' });
+
+  for (const [mat, label, color, speed, damage] of [
+    ['wood', 'Houten', '#b8905a', 2.5, 4], ['stone', 'Stenen', '#8b8f94', 4, 5],
+    ['iron', 'IJzeren', '#d9dde2', 6, 7], ['crystal', 'Kristallen', '#c07bff', 9, 10]]) {
+    MF.addItem(mat + '_pickaxe', label + ' houweel', { art: 'pickaxe', color, tool: 'pickaxe', speed, damage: damage - 2 });
+    MF.addItem(mat + '_axe', label + ' bijl', { art: 'axe', color, tool: 'axe', speed, damage: damage - 1 });
+    MF.addItem(mat + '_sword', label + ' zwaard', { art: 'sword', color, damage });
+  }
+  // Uitrusting werkt zolang het in je inventaris zit (fase 1).
+  MF.addItem('shell_armor', 'Kever-harnas', { art: 'armor', color: '#3a3038', armor: 0.5 });
+  MF.addItem('iron_armor', 'IJzeren harnas', { art: 'armor', color: '#d9dde2', armor: 0.35 });
+
+  // [resultaat, aantal, ingrediënten]
+  MF.recipes = [
+    ['planks', 4, { log: 1 }], ['planks', 4, { sky_log: 1 }], ['stick', 4, { planks: 2 }],
+    ['torch', 4, { coal: 1, stick: 1 }],
+    ['wood_pickaxe', 1, { planks: 3, stick: 2 }], ['wood_axe', 1, { planks: 3, stick: 2 }], ['wood_sword', 1, { planks: 2, stick: 1 }],
+    ['stone_pickaxe', 1, { cobble: 3, stick: 2 }], ['stone_axe', 1, { cobble: 3, stick: 2 }], ['stone_sword', 1, { cobble: 2, stick: 1 }],
+    ['iron', 1, { iron_ore: 1, coal: 1 }], ['gold', 1, { gold_ore: 1, coal: 1 }],
+    ['iron_pickaxe', 1, { iron: 3, stick: 2 }], ['iron_axe', 1, { iron: 3, stick: 2 }], ['iron_sword', 1, { iron: 2, stick: 1 }],
+    ['crystal_pickaxe', 1, { crystal: 3, stick: 2 }], ['crystal_sword', 1, { crystal: 2, stick: 1 }], ['crystal_axe', 1, { crystal: 3, stick: 2 }],
+    ['iron_armor', 1, { iron: 8 }], ['shell_armor', 1, { beetle_shell: 3, iron: 2 }],
+    ['bucket', 1, { iron: 3 }], ['glass', 1, { sand: 1, coal: 1 }], ['bricks', 2, { dirt: 2, coal: 1 }],
+    ['sandstone', 1, { sand: 4 }], ['white_bricks', 4, { holystone: 4 }],
+    ['glowstone', 1, { gold: 1, crystal: 1, sand: 1 }],
+    ['lever', 1, { stick: 1, cobble: 1 }], ['button', 1, { stone: 1 }], ['button', 1, { cobble: 1 }], ['plate', 1, { planks: 2 }],
+    ['wire_torch', 1, { wire: 1, stick: 1 }], ['repeater', 1, { wire: 1, wire_torch: 2, cobble: 2 }],
+    ['wire_pipe', 4, { wire: 2, cobble: 4 }], ['lamp', 1, { wire: 4, glass: 1 }], ['boom', 1, { coal: 4, sand: 4 }],
+    ['solar', 1, { glass: 3, wire: 2, iron: 1 }], ['cable', 8, { iron: 1, wire: 1 }], ['battery', 1, { iron: 4, wire: 4 }], ['elamp', 1, { glass: 1, iron: 1, wire: 1 }]
+  ];
+
+  MF.icon = id => {
+    if (iconCache[id]) return iconCache[id];
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d'), it = MF.items[id];
+    const rect = (x, y, w, h, col) => { g.fillStyle = col || it.color; g.fillRect(x, y, w, h); };
+    const handle = () => { for (let i = 0; i < 18; i += 2) rect(6 + i, 24 - i, 4, 4, '#8a6237'); };
+    if (!it.art) {
+      const def = MF.blocks[MF.id[it.block]], { TS, CELL, PADPX } = MF.TEX;
+      const face = (t, a, b, c, d, e, f, dark) => {
+        g.save(); g.setTransform(a, b, c, d, e, f);
+        g.drawImage(MF.atlas, (t % MF.ATLAS_COLS) * CELL + PADPX, Math.floor(t / MF.ATLAS_COLS) * CELL + PADPX, TS, TS, 0, 0, 32, 32);
+        g.restore();
+        if (dark) { g.save(); g.setTransform(a, b, c, d, e, f); g.fillStyle = `rgba(0,0,0,${dark})`; g.globalCompositeOperation = 'source-atop'; g.fillRect(0, 0, 32, 32); g.restore(); }
+      };
+      c.width = c.height = 64;
+      if (def.shape === 'cube') {
+        face(def.tiles[2], 0.9, 0.45, -0.9, 0.45, 32, 3, 0);
+        face(def.tiles[0], 0.9, 0.45, 0, 0.95, 3.2, 17.4, 0.22);
+        face(def.tiles[4], 0.9, -0.45, 0, 0.95, 32, 31.8, 0.42);
+      } else face(def.tiles[0], 2, 0, 0, 2, 0, 0, 0);
+    } else if (it.art === 'stick') handle();
+    else if (it.art === 'pickaxe') { handle(); rect(10, 4, 14, 5); rect(23, 8, 5, 14); rect(6, 7, 5, 4); rect(21, 21, 4, 5); }
+    else if (it.art === 'axe') { handle(); rect(14, 3, 9, 14); rect(22, 7, 6, 8); }
+    else if (it.art === 'sword') { for (let i = 0; i < 18; i += 2) rect(11 + i, 19 - i, 6, 6); rect(6, 17, 14, 4, '#5a4030'); rect(4, 23, 6, 6, '#8a6237'); }
+    else if (it.art === 'bar') { rect(4, 12, 24, 10); rect(8, 9, 20, 4, '#fff8'); }
+    else if (it.art === 'gem') { for (let i = 0; i < 10; i++) { rect(16 - i, 4 + i, i * 2, 1); rect(16 - i, 26 - i, i * 2, 1); } rect(12, 10, 4, 4, '#fff9'); }
+    else if (it.art === 'lump') { rect(9, 8, 14, 18); rect(6, 12, 20, 10); rect(11, 11, 4, 4, '#fff7'); }
+    else if (it.art === 'bucket') { rect(7, 10, 18, 4); rect(9, 14, 14, 14, '#9aa0a8'); rect(9, 9, 14, 3); }
+    else if (it.art === 'armor') { rect(5, 6, 22, 8); rect(9, 12, 14, 16); rect(13, 6, 6, 5, '#0008'); }
+    return (iconCache[id] = c.toDataURL());
+  };
+})();
+</script>
+<script>
+// ===== js/dimensions.js =====
+// Dimensies. Nieuwe dimensie: MF.registerDimension('id', { label, sky, generate(chunk) }).
+// generate krijgt { cx, cz, set(x,y,z,naam), get(x,y,z) } met wereldcoördinaten.
+(() => {
+  const N = MF.CHUNK, H = MF.HEIGHT, SEA = MF.SEA;
+
+  function column(x, z) {
+    const temp = MF.noise2(x / 190 + 40, z / 190), wet = MF.noise2(x / 160, z / 160 + 90);
+    const hills = MF.noise2(x / 45, z / 45) * 9 + MF.noise2(x / 15, z / 15) * 3;
+    const mountain = Math.pow(MF.noise2(x / 130 + 7, z / 130 + 3), 3) * 44;
+    const h = Math.min(H - 14, Math.floor(21 + hills + mountain));
+    let biome = 'vlakte';
+    if (h <= SEA) biome = 'oceaan';
+    else if (h > 50) biome = 'bergen';
+    else if (temp > 0.68 && wet > 0.5) biome = 'vulkaanveld';
+    else if (temp > 0.6) biome = 'woestijn';
+    else if (temp < 0.34) biome = 'sneeuwvlakte';
+    else if (wet > 0.55) biome = 'bos';
+    return { h, biome };
+  }
+
+  // Boom die ook over chunkgrenzen klopt: elke chunk tekent zijn eigen deel.
+  function tree(c, x, y, z, trunk, leaves, height) {
+    for (let dy = height - 3; dy <= height + 1; dy++) {
+      const r = dy > height - 1 ? 1 : 3;
+      for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++)
+        if (dx * dx + dz * dz <= r * r + 1 && !c.get(x + dx, y + dy, z + dz)) c.set(x + dx, y + dy, z + dz, leaves);
+    }
+    for (let dy = 0; dy < height; dy++) c.set(x, y + dy, z, trunk);
+  }
+
+  MF.registerDimension('overworld', {
+    label: 'Overwereld',
+    sky: { day: 0x8fc4ff, night: 0x070b1c, dusk: 0xf29a5a },
+    weather: true,
+    biomeAt: (x, z) => column(x, z).biome,
+    surface: (x, z) => column(x, z).h,
+    generate(c) {
+      const x0 = c.cx * N, z0 = c.cz * N;
+      for (let x = x0; x < x0 + N; x++) for (let z = z0; z < z0 + N; z++) {
+        const { h, biome } = column(x, z);
+        let top = 'grass', under = 'dirt';
+        if (biome === 'woestijn') { top = 'sand'; under = 'sandstone'; }
+        else if (biome === 'oceaan' || h <= SEA + 1) { top = 'sand'; under = 'sand'; }
+        else if (biome === 'sneeuwvlakte' || h > 56) { top = 'snow'; }
+        else if (biome === 'bergen') { top = 'stone'; under = 'stone'; }
+        else if (biome === 'vulkaanveld') { top = 'basalt'; under = 'basalt'; }
+        for (let y = 0; y <= h; y++) {
+          let b = y === 0 ? 'bedrock' : y === h ? top : y > h - 4 ? under : 'stone';
+          if (b === 'stone' && y > 6 && MF.noise3(x / 7 + 80, y / 5, z / 7) > 0.76) b = 'gravel';
+          if (b === 'stone') {
+            const r = MF.noise3(x / 3 + 11, y / 3, z / 3);
+            if (r > 0.79) {
+              const pick = MF.noise3(x / 9 + 50, y / 9, z / 9 + 50);
+              b = y < 14 && pick > 0.66 ? 'crystal_ore' : y < 24 && pick > 0.56 ? 'wire_ore'
+                : y < 26 && pick < 0.32 ? 'gold_ore' : pick < 0.48 ? 'iron_ore' : 'coal_ore';
+            }
+          }
+          // Grotten: twee ruisvelden vormen lange gangen, een derde grote zalen.
+          const tunnel = Math.abs(MF.noise3(x / 18, y / 12, z / 18) - 0.5) < 0.065 && Math.abs(MF.noise3(x / 18 + 31, y / 12, z / 18 + 17) - 0.5) < 0.085;
+          const hall = y < 24 && MF.noise3(x / 24, y / 14, z / 24 + 5) > 0.73;
+          if (y > 0 && (tunnel || hall) && (h > SEA + 1 || y < h - 4)) b = y < 8 ? 'lava' : 'air';
+          if (b !== 'air') c.set(x, y, z, b);
+        }
+        for (let y = h + 1; y <= SEA; y++) c.set(x, y, z, 'water');
+        if (biome === 'vulkaanveld' && MF.noise2(x / 6, z / 6) > 0.76) c.set(x, h, z, 'lava');
+      }
+      // Begroeiing en bouwwerken (met marge voor wat over de chunkgrens steekt).
+      for (let x = x0 - 4; x < x0 + N + 4; x++) for (let z = z0 - 4; z < z0 + N + 4; z++) {
+        const r = MF.hash(x, 999, z);
+        if (r > 0.06) continue;
+        const { h, biome } = column(x, z);
+        if (h <= SEA + 1 || !c.solidAt(x, h, z, true)) continue;
+        if ((biome === 'bos' && r < 0.022) || (biome === 'vlakte' && r < 0.0015) || (biome === 'sneeuwvlakte' && r < 0.003))
+          tree(c, x, h + 1, z, 'log', 'leaves', 7 + (MF.hash(x, 5, z) * 5 | 0));
+        else if (biome === 'vlakte' || biome === 'bos') c.set(x, h + 1, z, r < 0.052 ? 'tallgrass' : 'flower');
+        else if (biome === 'woestijn' && r < 0.001) for (let y = 1; y <= 6; y++) c.set(x, h + y, z, 'sandstone');
+      }
+      // Dorpshuisjes op sommige vlakke chunks.
+      if (MF.hash(c.cx, 77, c.cz) < 0.04) {
+        const bx = x0 + 4, bz = z0 + 4, { h, biome } = column(bx + 3, bz + 3);
+        if (h > SEA + 1 && (biome === 'vlakte' || biome === 'woestijn')) {
+          for (let x = 0; x < 7; x++) for (let z = 0; z < 7; z++) {
+            const wall = x === 0 || x === 6 || z === 0 || z === 6, corner = (x % 6 === 0) && (z % 6 === 0);
+            for (let y = h - 3; y <= h; y++) c.set(bx + x, y, bz + z, y === h ? 'planks' : 'cobble');
+            for (let y = 1; y <= 4; y++) c.set(bx + x, h + y, bz + z, corner ? 'log' : wall ? (y === 2 && (x === 3 || z === 3) ? 'glass' : 'planks') : 'air');
+            c.set(bx + x, h + 5, bz + z, 'bricks');
+          }
+          c.set(bx + 3, h + 1, bz + 6, 'air'); c.set(bx + 3, h + 2, bz + 6, 'air');
+          c.set(bx + 1, h + 1, bz + 1, 'torch');
+        }
+      }
+    }
+  });
+
+  MF.registerDimension('aether', {
+    label: 'De Aether',
+    sky: { day: 0x6fb8ff, night: 0x2a3670, dusk: 0xffd9a0 },
+    voidReturn: 'overworld',
+    generate(c) {
+      const x0 = c.cx * N, z0 = c.cz * N;
+      const island = (x, z) => {
+        // Altijd een eiland bij het aankomstpunt.
+        const near = Math.max(0, 1 - Math.hypot(x, z) / 40);
+        const v = Math.max(MF.noise2(x / 38 + 200, z / 38), 0.62 + near * 0.25 * (near > 0 ? 1 : 0));
+        const d = (near > 0 ? Math.max(v, 0.6 + near * 0.3) : MF.noise2(x / 38 + 200, z / 38)) - 0.57;
+        if (d <= 0) return null;
+        const top = Math.floor(40 + MF.noise2(x / 24, z / 24 + 60) * 8);
+        return { top, depth: Math.floor(2 + d * 45) };
+      };
+      for (let x = x0; x < x0 + N; x++) for (let z = z0; z < z0 + N; z++) {
+        const is = island(x, z);
+        if (!is) continue;
+        for (let y = is.top - is.depth; y <= is.top; y++) {
+          let b = y === is.top ? 'aether_grass' : 'holystone';
+          if (b === 'holystone' && MF.noise3(x / 3, y / 3, z / 3) > 0.8) b = 'ambrosium_ore';
+          if (y < is.top - 2 && MF.noise3(x / 10, y / 7, z / 10) > 0.68) continue;
+          c.set(x, y, z, b);
+        }
+      }
+      for (let x = x0 - 4; x < x0 + N + 4; x++) for (let z = z0 - 4; z < z0 + N + 4; z++) {
+        const r = MF.hash(x, 555, z);
+        if (r > 0.035 || Math.hypot(x, z) < 6) continue;
+        const is = island(x, z);
+        if (!is) continue;
+        if (r < 0.008) tree(c, x, is.top + 1, z, 'sky_log', 'gold_leaves', 6 + (r * 500 | 0));
+        else c.set(x, is.top + 1, z, 'sky_flower');
+      }
+      // Wit-gouden tempeltje bij het aankomstpunt.
+      const base = island(12, 0);
+      if (base) for (let x = 9; x <= 17; x++) for (let z = -4; z <= 4; z++) {
+        const y = base.top, pillar = (x === 9 || x === 17 || x === 13) && Math.abs(z) === 4;
+        c.set(x, y, z, 'white_bricks');
+        for (let dy = 1; dy <= 5; dy++) if (pillar) c.set(x, y + dy, z, dy === 5 ? 'gold_block' : 'white_bricks');
+        c.set(x, y + 6, z, (x + z) % 2 ? 'white_bricks' : 'gold_block');
+        if (x === 13 && z === 0) { c.set(x, y + 1, z, 'gold_block'); c.set(x, y + 2, z, 'glowstone'); }
+      }
+    }
+  });
+})();
+</script>
+<script>
+// ===== js/world.js =====
+// Wereld: chunks, wijzigingen, belichting en meshes.
+(() => {
+  const N = MF.CHUNK, H = MF.HEIGHT, PAD = 14, W = N + PAD * 2, VOL = W * W * H;
+  const chunks = new Map();
+  const idx = (x, y, z) => (y * N + z) * N + x;
+  const mod = v => ((v % N) + N) % N;
+  const vBlocks = new Uint8Array(VOL), vSky = new Uint8Array(VOL), vLight = new Uint8Array(VOL), queue = new Int32Array(VOL * 2);
+
+  const W_ = MF.world = {
+    dim: 'overworld',
+    edits: {},   // per dimensie: { "x,y,z": blokId }
+    meta: {},    // per dimensie: { "x,y,z": {...} } (richting van herhalers e.d.)
+    chunks,
+    group: null
+  };
+  W_.edit = () => (W_.edits[W_.dim] || (W_.edits[W_.dim] = {}));
+  W_.metaMap = () => (W_.meta[W_.dim] || (W_.meta[W_.dim] = {}));
+
+  function generate(cx, cz) {
+    const data = new Uint8Array(N * N * H), x0 = cx * N, z0 = cz * N;
+    const inside = (x, y, z) => x >= x0 && x < x0 + N && z >= z0 && z < z0 + N && y >= 0 && y < H;
+    const api = {
+      cx, cz,
+      set(x, y, z, name) { if (inside(x, y, z)) data[idx(x - x0, y, z - z0)] = MF.id[name]; },
+      get(x, y, z) { return inside(x, y, z) ? data[idx(x - x0, y, z - z0)] : 0; },
+      solidAt(x, y, z, assume) { return inside(x, y, z) ? MF.blocks[data[idx(x - x0, y, z - z0)]].solid : assume; }
+    };
+    MF.dimensions[W_.dim].generate(api);
+    const edits = W_.edit();
+    for (const k in edits) {
+      const [x, y, z] = k.split(',').map(Number);
+      if (inside(x, y, z)) data[idx(x - x0, y, z - z0)] = edits[k];
+    }
+    const c = { cx, cz, data, meshes: [], dirty: true };
+    chunks.set(cx + ',' + cz, c);
+    return c;
+  }
+  const chunk = (cx, cz) => chunks.get(cx + ',' + cz) || generate(cx, cz);
+
+  W_.get = (x, y, z) => {
+    if (y < 0 || y >= H) return 0;
+    const c = chunks.get(Math.floor(x / N) + ',' + Math.floor(z / N));
+    return c ? c.data[idx(mod(x), y, mod(z))] : 0;
+  };
+  W_.block = (x, y, z) => MF.blocks[W_.get(x, y, z)];
+  W_.loaded = (x, z) => chunks.has(Math.floor(x / N) + ',' + Math.floor(z / N));
+
+  W_.set = (x, y, z, name) => {
+    if (y < 0 || y >= H) return;
+    const id = MF.id[name], cx = Math.floor(x / N), cz = Math.floor(z / N), c = chunk(cx, cz);
+    const i = idx(mod(x), y, mod(z)), old = c.data[i];
+    if (old === id) return;
+    c.data[i] = id;
+    W_.edit()[MF.key(x, y, z)] = id;
+    c.dirty = 2;
+    const lightChange = MF.blocks[old].light || MF.blocks[id].light || MF.blocks[old].opaque !== MF.blocks[id].opaque;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) {
+      const edge = (dx === 0 || mod(x) === (dx < 0 ? 0 : N - 1)) && (dz === 0 || mod(z) === (dz < 0 ? 0 : N - 1));
+      const o = chunks.get((cx + dx) + ',' + (cz + dz));
+      if (o && o !== c && (edge || lightChange)) o.dirty = o.dirty || 1;
+    }
+    if (MF.wire) MF.wire.changed(x, y, z, name);
+    if (MF.physics) MF.physics.changed(x, y, z);
+  };
+
+  W_.chunk = chunk;
+
+  // ---------- Materialen ----------
+  const uniforms = {
+    map: { value: null }, sun: { value: 1 }, fogColor: { value: new THREE.Color(0x8fc4ff) },
+    fogNear: { value: 30 }, fogFar: { value: 70 }, time: { value: 0 }, eye: { value: new THREE.Vector3() }
+  };
+  W_.uniforms = uniforms;
+  const vertex = `
+    attribute float aSky; attribute float aBlock; attribute float aShade; attribute float aSun; attribute float aSway;
+    varying vec2 vUv; varying float vSky; varying float vBlock; varying float vShade; varying float vDist; varying float vSun; varying vec3 vPos;
+    uniform float time;
+    void main(){
+      vUv = uv; vSky = aSky; vBlock = aBlock; vShade = aShade; vSun = aSun;
+      vec3 p = position;
+      p.x += sin(time*1.6 + position.x*1.3 + position.y) * 0.05 * aSway;
+      p.z += cos(time*1.3 + position.z*1.1 + position.y) * 0.05 * aSway;
+      #ifdef WAVE
+        p.y += (sin(time*1.7 + p.x*0.9 + p.z*0.6) + sin(time*1.1 - p.x*0.4 + p.z*1.3)) * 0.035 - 0.05;
+      #endif
+      vPos = p;
+      vec4 mv = modelViewMatrix * vec4(p,1.0);
+      vDist = length(mv.xyz);
+      gl_Position = projectionMatrix * mv;
+    }`;
+  const fragment = `
+    uniform sampler2D map; uniform float sun; uniform vec3 fogColor; uniform float fogNear; uniform float fogFar; uniform float time; uniform vec3 eye;
+    varying vec2 vUv; varying float vSky; varying float vBlock; varying float vShade; varying float vDist; varying float vSun; varying vec3 vPos;
+    void main(){
+      vec4 t = texture2D(map, vUv);
+      if (t.a < 0.4) discard;
+      float s = pow(vSky, 1.6) * sun;
+      float b = pow(vBlock, 1.5);
+      vec3 skyTint = mix(vec3(0.5,0.62,1.0), mix(vec3(0.72,0.8,0.98), vec3(1.09,1.05,0.95), vSun), clamp(sun*1.2,0.0,1.0));
+      vec3 light = max(vec3(s) * skyTint, b * vec3(1.2,0.9,0.6) * (0.97 + 0.03*sin(time*9.0 + vPos.x*3.0)));
+      vec3 c = t.rgb * max(light, vec3(0.05)) * vShade;
+      float a = 1.0;
+      #ifdef WAVE
+        float w1 = sin(vPos.x*1.9 + time*1.8 + sin(vPos.z*1.3)), w2 = sin(vPos.z*2.3 - time*1.4 + sin(vPos.x*1.1));
+        vec3 n = normalize(vec3(w1*0.12, 1.0, w2*0.12));
+        vec3 v = normalize(eye - vPos);
+        float fres = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 3.0);
+        c = mix(c * vec3(0.7,0.95,1.05), fogColor * (0.6 + 0.6*s), fres * 0.75);
+        c += vec3(1.0,0.93,0.75) * pow(max(0.0, dot(reflect(-v, n), normalize(vec3(0.45,0.75,0.3)))), 60.0) * s * vSun;
+        a = 0.62 + fres * 0.3;
+      #endif
+      c = c / (1.0 + max(c - 0.8, 0.0) * 0.6);
+      c = mix(vec3(dot(c, vec3(0.3,0.59,0.11))), c, 1.03);
+      gl_FragColor = vec4(mix(c, fogColor, smoothstep(fogNear, fogFar, vDist)), a);
+    }`;
+  let solidMat, waterMat;
+  W_.init = scene => {
+    const tex = new THREE.CanvasTexture(MF.atlas);
+    tex.magFilter = THREE.NearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.anisotropy = 4;
+    uniforms.map.value = tex;
+    solidMat = new THREE.ShaderMaterial({ uniforms, vertexShader: vertex, fragmentShader: fragment, side: THREE.DoubleSide });
+    waterMat = new THREE.ShaderMaterial({ uniforms, vertexShader: vertex, fragmentShader: fragment, side: THREE.DoubleSide, transparent: true, depthWrite: false, defines: { WAVE: 1 } });
+    W_.group = new THREE.Group();
+    scene.add(W_.group);
+  };
+
+  // ---------- Belichting: vult een volume rond de chunk ----------
+  const STEP = [1, -1, W, -W, W * W, -W * W];
+  function flood(light, count) {
+    for (let head = 0; head < count; head++) {
+      const i = queue[head], level = light[i];
+      if (level <= 1) continue;
+      const x = i % W, z = (i / W | 0) % W, y = i / (W * W) | 0;
+      for (let d = 0; d < 6; d++) {
+        if ((d === 0 && x === W - 1) || (d === 1 && x === 0) || (d === 2 && z === W - 1) || (d === 3 && z === 0) || (d === 4 && y === H - 1) || (d === 5 && y === 0)) continue;
+        const j = i + STEP[d], b = MF.blocks[vBlocks[j]];
+        if (b.opaque) continue;
+        const next = level - (b.fluid === 'water' ? 2 : 1);
+        if (next > light[j] && count < queue.length) { light[j] = next; queue[count++] = j; }
+      }
+    }
+  }
+
+  function computeLight(c) {
+    const around = [];
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) around.push(chunk(c.cx + dx, c.cz + dz));
+    for (let vz = 0; vz < W; vz++) for (let vx = 0; vx < W; vx++) {
+      const lx = vx - PAD, lz = vz - PAD;
+      const o = around[(Math.floor(lz / N) + 1) * 3 + Math.floor(lx / N) + 1], ox = mod(lx), oz = mod(lz);
+      for (let y = 0; y < H; y++) vBlocks[(y * W + vz) * W + vx] = o.data[idx(ox, y, oz)];
+    }
+    vSky.fill(0); vLight.fill(0);
+    let n = 0;
+    for (let z = 0; z < W; z++) for (let x = 0; x < W; x++) {
+      let level = 15;
+      for (let y = H - 1; y >= 0 && level > 0; y--) {
+        const i = (y * W + z) * W + x, b = MF.blocks[vBlocks[i]];
+        if (b.opaque) break;
+        if (b.fluid === 'water') level -= 2; else if (b.name.endsWith('leaves')) level -= 1;
+        if (level > 0) { vSky[i] = level; queue[n++] = i; }
+      }
+    }
+    flood(vSky, n);
+    n = 0;
+    for (let i = 0; i < VOL; i++) { const l = MF.blocks[vBlocks[i]].light; if (l) { vLight[i] = l; queue[n++] = i; } }
+    flood(vLight, n);
+  }
+
+  // ---------- Meshen ----------
+  // Per zijde: normaal en vier hoeken [x,y,z,u,v]
+  const FACES = [
+    { n: [1, 0, 0], s: 0.72, v: [[1, 0, 1, 0, 0], [1, 0, 0, 1, 0], [1, 1, 0, 1, 1], [1, 1, 1, 0, 1]] },
+    { n: [-1, 0, 0], s: 0.72, v: [[0, 0, 0, 0, 0], [0, 0, 1, 1, 0], [0, 1, 1, 1, 1], [0, 1, 0, 0, 1]] },
+    { n: [0, 1, 0], s: 1, v: [[0, 1, 1, 0, 0], [1, 1, 1, 1, 0], [1, 1, 0, 1, 1], [0, 1, 0, 0, 1]] },
+    { n: [0, -1, 0], s: 0.5, v: [[0, 0, 0, 0, 0], [1, 0, 0, 1, 0], [1, 0, 1, 1, 1], [0, 0, 1, 0, 1]] },
+    { n: [0, 0, 1], s: 0.86, v: [[0, 0, 1, 0, 0], [1, 0, 1, 1, 0], [1, 1, 1, 1, 1], [0, 1, 1, 0, 1]] },
+    { n: [0, 0, -1], s: 0.86, v: [[1, 0, 0, 0, 0], [0, 0, 0, 1, 0], [0, 1, 0, 1, 1], [1, 1, 0, 0, 1]] }
+  ];
+  const at = (x, y, z) => (y * W + z) * W + x;
+  const opaqueAt = (x, y, z) => y >= 0 && y < H && MF.blocks[vBlocks[at(x, y, z)]].opaque;
+
+  function buffers() { return { pos: [], uv: [], sky: [], blk: [], shade: [], sun: [], sway: [], ind: [] }; }
+  // Zonneschaduw: stap vanaf het vlak richting de zon tot een blok in de weg zit.
+  function sunAt(x, y, z) {
+    for (let i = 1; i <= 22; i++) {
+      const px = Math.floor(x + i * 0.5), py = Math.floor(y + i * 0.82), pz = Math.floor(z + i * 0.28);
+      if (py >= H || px >= W || pz >= W) return 1;
+      const b = MF.blocks[vBlocks[at(px, py, pz)]];
+      if (b.opaque) return 0;
+      if (b.name.endsWith('leaves') && i > 1) return 0.35;
+    }
+    return 1;
+  }
+  function quad(b, corners, tile, sky, blk, shades, sun = 1, sway = 0) {
+    const start = b.pos.length / 3, C = MF.ATLAS_COLS, { TS, CELL, PADPX } = MF.TEX, size = C * CELL;
+    const tx = tile % C, ty = Math.floor(tile / C);
+    corners.forEach((c, i) => {
+      b.pos.push(c[0], c[1], c[2]);
+      b.uv.push((tx * CELL + PADPX + (c[3] * (TS - 0.1) + 0.05)) / size, 1 - (ty * CELL + PADPX + ((1 - c[4]) * (TS - 0.1) + 0.05)) / size);
+      b.sun.push(sun); b.sway.push(sway === 2 ? c[4] : sway);
+      b.sky.push(sky); b.blk.push(blk); b.shade.push(shades[i]);
+    });
+    if (shades[0] + shades[2] >= shades[1] + shades[3]) b.ind.push(start, start + 1, start + 2, start, start + 2, start + 3);
+    else b.ind.push(start + 1, start + 2, start + 3, start + 1, start + 3, start);
+  }
+
+  function toMesh(b, mat) {
+    if (!b.ind.length) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(b.uv, 2));
+    g.setAttribute('aSky', new THREE.Float32BufferAttribute(b.sky, 1));
+    g.setAttribute('aBlock', new THREE.Float32BufferAttribute(b.blk, 1));
+    g.setAttribute('aShade', new THREE.Float32BufferAttribute(b.shade, 1));
+    g.setAttribute('aSun', new THREE.Float32BufferAttribute(b.sun, 1));
+    g.setAttribute('aSway', new THREE.Float32BufferAttribute(b.sway, 1));
+    g.setIndex(b.ind);
+    g.computeBoundingSphere();
+    return new THREE.Mesh(g, mat);
+  }
+
+  W_.build = c => {
+    computeLight(c);
+    const solid = buffers(), water = buffers(), x0 = c.cx * N, z0 = c.cz * N, meta = W_.metaMap();
+    for (let y = 0; y < H; y++) for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) {
+      const id = c.data[idx(x, y, z)];
+      if (!id) continue;
+      const def = MF.blocks[id], vx = x + PAD, vz = z + PAD, wx = x0 + x, wz = z0 + z, here = at(vx, y, vz);
+      if (def.shape === 'cross') {
+        const s = vSky[here] / 15, l = Math.max(vLight[here], def.light) / 15;
+        for (const [ax, az, bx, bz] of [[0.15, 0.15, 0.85, 0.85], [0.15, 0.85, 0.85, 0.15]])
+          quad(solid, [[wx + ax, y, wz + az, 0, 0], [wx + bx, y, wz + bz, 1, 0], [wx + bx, y + 1, wz + bz, 1, 1], [wx + ax, y + 1, wz + az, 0, 1]], def.tiles[0], s, l, [1, 1, 1, 1], sunAt(vx + 0.5, y + 0.6, vz + 0.5), /plant|flower|grass/.test(def.name) ? 2 : 0);
+        continue;
+      }
+      if (def.shape === 'flat') {
+        const s = vSky[here] / 15, l = Math.max(vLight[here], def.light) / 15;
+        const h = y + (def.height || 0.03), a = def.inset || 0, m = meta[MF.key(wx, y, wz)];
+        let uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+        const rot = m ? m.dir || 0 : 0;
+        uvs = uvs.map((_, i) => uvs[(i + rot) % 4]);
+        const p = [[a, 1 - a], [1 - a, 1 - a], [1 - a, a], [a, a]];
+        quad(solid, p.map(([px, pz], i) => [wx + px, h, wz + pz, uvs[i][0], uvs[i][1]]), def.tiles[2], s, l, [1, 1, 1, 1]);
+        continue;
+      }
+      const isWater = def.fluid === 'water';
+      // Hoogte van een vloeistof hangt van het niveau af.
+      const heightOf = (b, up) => b.fluid && up.fluid !== b.fluid ? 0.12 + b.level * 0.11 : 1;
+      const top = def.fluid ? heightOf(def, MF.blocks[y + 1 < H ? vBlocks[at(vx, y + 1, vz)] : 0]) : 1;
+      for (let f = 0; f < 6; f++) {
+        const F = FACES[f], nx = vx + F.n[0], ny = y + F.n[1], nz = vz + F.n[2];
+        if (ny < 0) continue;
+        const nid = ny < H ? vBlocks[at(nx, ny, nz)] : 0, nb = MF.blocks[nid];
+        let low = 0;
+        if (def.fluid && nb.fluid === def.fluid) {
+          if (f === 2 || f === 3) continue;
+          low = heightOf(nb, MF.blocks[y + 1 < H ? vBlocks[at(nx, y + 1, nz)] : 0]);
+          if (low >= top) continue;
+        } else if ((nb.opaque && !(def.fluid && f === 2 && top < 1)) || (nid === id && !def.name.endsWith('leaves'))) continue;
+        const ni = ny < H ? at(nx, ny, nz) : here;
+        const sky = ny < H ? vSky[ni] / 15 : 1, blk = Math.max(vLight[ni], def.light) / 15;
+        const shades = F.v.map(v => {
+          if (def.light || isWater) return def.light ? 1 : F.s;
+          // Ambient occlusion: donkere hoeken geven diepte.
+          const axes = [0, 1, 2].filter(a => !F.n[a]), p1 = [nx, ny, nz], p2 = [nx, ny, nz];
+          p1[axes[0]] += v[axes[0]] ? 1 : -1; p2[axes[1]] += v[axes[1]] ? 1 : -1;
+          const p3 = [p1[0] + p2[0] - nx, p1[1] + p2[1] - ny, p1[2] + p2[2] - nz];
+          const s1 = opaqueAt(...p1), s2 = opaqueAt(...p2), s3 = opaqueAt(...p3);
+          return F.s * [0.5, 0.65, 0.82, 1][s1 && s2 ? 0 : 3 - (s1 + s2 + s3)];
+        });
+        const lit = sunAt(vx + 0.5 + F.n[0] * 0.55, y + 0.5 + F.n[1] * 0.55, vz + 0.5 + F.n[2] * 0.55);
+        const facing = F.n[0] * 0.5 + F.n[1] * 0.82 + F.n[2] * 0.28 > 0;
+        // Lichte variatie per blok, zodat grote vlakken niet herhalen.
+        const vary = def.light || def.fluid ? 1 : 0.93 + MF.hash(wx, y, wz) * 0.12;
+        quad(isWater ? water : solid, F.v.map(v => [wx + v[0], y + (v[1] ? top : low), wz + v[2], v[3], v[1] && f !== 2 && f !== 3 ? top : f === 2 || f === 3 ? v[4] : low]), def.tiles[f], sky, blk, shades.map(k => k * vary), facing ? lit : 0, def.name.endsWith('leaves') ? 0.35 : 0);
+      }
+    }
+    W_.disposeMeshes(c);
+    for (const m of [toMesh(solid, solidMat), toMesh(water, waterMat)]) if (m) { c.meshes.push(m); W_.group.add(m); }
+    c.dirty = 0;
+  };
+
+  W_.disposeMeshes = c => { c.meshes.forEach(m => { W_.group.remove(m); m.geometry.dispose(); }); c.meshes = []; };
+
+  // Laadt chunks rond de speler; hoogstens een paar per frame.
+  W_.update = (px, pz, budget = 1) => {
+    const pcx = Math.floor(px / N), pcz = Math.floor(pz / N), R = MF.state.renderDist, todo = [];
+    for (let dx = -R; dx <= R; dx++) for (let dz = -R; dz <= R; dz++) {
+      const d = dx * dx + dz * dz;
+      if (d > R * R + 1) continue;
+      const c = chunks.get((pcx + dx) + ',' + (pcz + dz));
+      if (!c || c.dirty || !c.meshes.length) todo.push({ cx: pcx + dx, cz: pcz + dz, p: c && c.dirty === 2 ? -1 : d, c });
+    }
+    todo.sort((a, b) => a.p - b.p);
+    for (const t of todo) {
+      if (t.c && !t.c.dirty) continue;
+      W_.build(t.c || chunk(t.cx, t.cz));
+      if (--budget <= 0) break;
+    }
+    for (const [k, c] of chunks) if (Math.abs(c.cx - pcx) > R + 2 || Math.abs(c.cz - pcz) > R + 2) { W_.disposeMeshes(c); chunks.delete(k); }
+  };
+
+  W_.reset = () => { for (const c of chunks.values()) W_.disposeMeshes(c); chunks.clear(); };
+
+  // Straal door het raster: eerste niet-vloeibare blok.
+  W_.raycast = (origin, dir, max = 6, liquids = false) => {
+    let x = Math.floor(origin.x), y = Math.floor(origin.y), z = Math.floor(origin.z), face = [0, 0, 0], t = 0;
+    const sx = Math.sign(dir.x), sy = Math.sign(dir.y), sz = Math.sign(dir.z);
+    const dx = Math.abs(1 / dir.x), dy = Math.abs(1 / dir.y), dz = Math.abs(1 / dir.z);
+    let tx = (sx > 0 ? x + 1 - origin.x : origin.x - x) * dx, ty = (sy > 0 ? y + 1 - origin.y : origin.y - y) * dy, tz = (sz > 0 ? z + 1 - origin.z : origin.z - z) * dz;
+    while (t <= max) {
+      const b = W_.block(x, y, z);
+      if (b.name !== 'air' && (liquids || !b.liquid) && b.name !== 'aether_portal') return { x, y, z, face, block: b, dist: t };
+      if (tx < ty && tx < tz) { x += sx; t = tx; tx += dx; face = [-sx, 0, 0]; }
+      else if (ty < tz) { y += sy; t = ty; ty += dy; face = [0, -sy, 0]; }
+      else { z += sz; t = tz; tz += dz; face = [0, 0, -sz]; }
+    }
+    return null;
+  };
+
+  // Botsingsbox (voeten op pos) tegen vaste blokken.
+  W_.collides = (x, y, z, r, h) => {
+    for (let bx = Math.floor(x - r); bx <= Math.floor(x + r); bx++)
+      for (let by = Math.floor(y); by <= Math.floor(y + h); by++)
+        for (let bz = Math.floor(z - r); bz <= Math.floor(z + r); bz++)
+          if (!W_.loaded(bx, bz) || W_.block(bx, by, bz).solid) return true;
+    return false;
+  };
+})();
+</script>
+<script>
+// ===== js/audio.js =====
+// Alle geluiden worden live gemaakt met WebAudio (geen bestanden nodig).
+(() => {
+  let ctx, master, rainGain, windGain, noiseBuf;
+  MF.audio = {
+    enabled: true,
+    start() {
+      if (ctx) { ctx.resume(); return; }
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      ctx = new AC();
+      master = ctx.createGain(); master.gain.value = 0.5; master.connect(ctx.destination);
+      noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+      const d = noiseBuf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const loop = (freq, type) => {
+        const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+        s.buffer = noiseBuf; s.loop = true; f.type = type; f.frequency.value = freq; g.gain.value = 0;
+        s.connect(f); f.connect(g); g.connect(master); s.start();
+        return g;
+      };
+      rainGain = loop(2500, 'highpass'); windGain = loop(350, 'lowpass');
+    },
+    tone(freq, dur, type = 'square', vol = 0.15, slide = 0) {
+      if (!ctx || !MF.audio.enabled) return;
+      const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime;
+      o.type = type; o.frequency.setValueAtTime(freq, t);
+      if (slide) o.frequency.exponentialRampToValueAtTime(Math.max(20, freq + slide), t + dur);
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g); g.connect(master); o.start(t); o.stop(t + dur);
+    },
+    burst(freq, dur, vol = 0.3) {
+      if (!ctx || !MF.audio.enabled) return;
+      const s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), t = ctx.currentTime;
+      s.buffer = noiseBuf; f.type = 'lowpass'; f.frequency.value = freq;
+      g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      s.connect(f); f.connect(g); g.connect(master); s.start(t, Math.random()); s.stop(t + dur);
+    },
+    ambient(rain, wind, birds, dt) {
+      if (!ctx) return;
+      const on = MF.audio.enabled ? 1 : 0;
+      rainGain.gain.value = rain * 0.18 * on; windGain.gain.value = wind * 0.25 * on;
+      if (birds && Math.random() < dt * 0.15) MF.audio.tone(1800 + Math.random() * 900, 0.18, 'sine', 0.05, 500);
+    }
+  };
+})();
+</script>
+<script>
+// ===== js/entities.js =====
+// Wezens, deeltjes en explosies.
+// Nieuw wezen: MF.mobs.naam = { hp, radius, height, model(), update(mob, dt, ctx) }
+(() => {
+  const list = [], particles = [];
+  let scene;
+  const box = (w, h, d, color, x = 0, y = 0, z = 0, glow = false) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), glow ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color }));
+    m.position.set(x, y, z);
+    m.castShadow = !glow;
+    return m;
+  };
+  const E = MF.entities = { list, init: s => (scene = s) };
+  MF.mobs = {};
+
+  E.spawn = (type, x, y, z) => {
+    const def = MF.mobs[type], model = def.model();
+    const mob = { type, def, model: model.root, parts: model, pos: new THREE.Vector3(x, y, z), vel: new THREE.Vector3(), yaw: Math.random() * 6.28, hp: def.hp, state: 'wander', t: 0, age: 0, flash: 0 };
+    mob.model.position.copy(mob.pos);
+    scene.add(mob.model);
+    list.push(mob);
+    return mob;
+  };
+  E.remove = mob => { const i = list.indexOf(mob); if (i >= 0) list.splice(i, 1); scene.remove(mob.model); };
+  E.clear = () => { while (list.length) E.remove(list[0]); };
+
+  E.particles = (x, y, z, color, n = 8, speed = 3) => {
+    for (let i = 0; i < n && particles.length < 160; i++) {
+      const m = box(0.12, 0.12, 0.12, color, x, y, z, true);
+      scene.add(m);
+      particles.push({ m, v: new THREE.Vector3(Math.random() - 0.5, Math.random() * 0.8, Math.random() - 0.5).multiplyScalar(speed * 2), life: 0.5 + Math.random() * 0.5 });
+    }
+  };
+
+  E.explode = (x, y, z, radius, damage) => {
+    const W = MF.world, R = Math.ceil(radius);
+    for (let dx = -R; dx <= R; dx++) for (let dy = -R; dy <= R; dy++) for (let dz = -R; dz <= R; dz++) {
+      if (Math.hypot(dx, dy, dz) > radius) continue;
+      const bx = Math.floor(x) + dx, by = Math.floor(y) + dy, bz = Math.floor(z) + dz, b = W.block(bx, by, bz);
+      if (b.name === 'air' || b.liquid || b.hard >= 6) continue;
+      if (b.name === 'boom') setTimeout(() => { if (W.block(bx, by, bz).name === 'boom') { W.set(bx, by, bz, 'air'); E.explode(bx + 0.5, by + 0.5, bz + 0.5, 3, 12); } }, 200 + Math.random() * 300);
+      else {
+        if (MF.physics && Math.random() < 0.3) MF.physics.debris(b, bx + 0.5, by, bz + 0.5, (dx + Math.random() - 0.5) * 3, 5 + Math.random() * 5, (dz + Math.random() - 0.5) * 3);
+        W.set(bx, by, bz, 'air');
+      }
+    }
+    E.particles(x, y, z, 0xff8a2a, 30, 5); E.particles(x, y, z, 0x444444, 20, 3);
+    MF.audio.burst(500, 1.1, 0.8);
+    const p = MF.player, d = p.pos.distanceTo(new THREE.Vector3(x, y - 1, z));
+    if (d < radius * 2) p.hurt(damage * (1 - d / (radius * 2)), new THREE.Vector3(p.pos.x - x, 0, p.pos.z - z));
+    for (const m of [...list]) if (m.pos.distanceTo(new THREE.Vector3(x, y, z)) < radius * 1.5) E.damage(m, damage);
+  };
+
+  E.damage = (mob, amount) => {
+    if (!list.includes(mob)) return;
+    mob.hp -= amount; mob.flash = 0.2; mob.panic = 4;
+    MF.audio.tone(180, 0.12, 'sawtooth', 0.2, -80);
+    if (mob.hp <= 0) {
+      E.particles(mob.pos.x, mob.pos.y + 0.5, mob.pos.z, 0xbbbbbb, 14);
+      if (mob.def.drop && MF.state.mode === 'survival') MF.player.give(mob.def.drop, 1);
+      E.remove(mob);
+    }
+  };
+
+  // Eerste wezen dat door de kijkstraal geraakt wordt.
+  E.pick = (origin, dir, max) => {
+    const ray = new THREE.Ray(origin, dir), hitPoint = new THREE.Vector3();
+    let best = null, bestD = max;
+    for (const m of list) {
+      const s = new THREE.Sphere(m.pos.clone().setY(m.pos.y + m.def.height / 2), Math.max(m.def.radius, m.def.height / 2) + 0.15);
+      if (ray.intersectSphere(s, hitPoint)) { const d = hitPoint.distanceTo(origin); if (d < bestD) { best = m; bestD = d; } }
+    }
+    return best;
+  };
+
+  // Lopen met zwaartekracht; geeft true bij een blokkade.
+  function walk(mob, dt, speed) {
+    const W = MF.world, r = mob.def.radius * 0.8, h = mob.def.height * 0.8, p = mob.pos;
+    const dx = Math.sin(mob.yaw) * speed * dt, dz = Math.cos(mob.yaw) * speed * dt;
+    let blocked = false;
+    if (!W.collides(p.x + dx, p.y + 0.01, p.z + dz, r, h)) { p.x += dx; p.z += dz; }
+    else if (mob.onGround && !W.collides(p.x + dx, p.y + 1.01, p.z + dz, r, h)) mob.vel.y = 7;
+    else blocked = true;
+    mob.vel.y -= 20 * dt;
+    if (W.block(Math.floor(p.x), Math.floor(p.y + 0.3), Math.floor(p.z)).liquid) mob.vel.y = 1.5;
+    const ny = p.y + mob.vel.y * dt;
+    if (!W.collides(p.x, ny, p.z, r, h)) { p.y = ny; mob.onGround = false; }
+    else { if (mob.vel.y < 0) { p.y = Math.floor(p.y + 0.001); mob.onGround = true; } mob.vel.y = 0; }
+    return blocked;
+  }
+
+  const sees = (mob, range) => {
+    const eye = mob.pos.clone(); eye.y += 1;
+    const to = MF.player.pos.clone(); to.y += 1.4;
+    to.sub(eye);
+    const d = to.length();
+    return d < range && !MF.world.raycast(eye, to.normalize(), d);
+  };
+
+  MF.mobs.magma_beetle = {
+    label: 'Magma-Kever', hp: 16, radius: 0.75, height: 1.1, drop: 'beetle_shell', hostile: true,
+    model() {
+      const root = new THREE.Group(), body = new THREE.Group();
+      root.add(body);
+      const shell = new THREE.Mesh(new THREE.IcosahedronGeometry(0.8, 1), new THREE.MeshLambertMaterial({ color: 0x1d1a20, flatShading: true }));
+      shell.scale.set(1, 0.72, 1.15); shell.position.y = 0.7; shell.castShadow = true; body.add(shell);
+      // Gloeiende barsten over de rug.
+      const cracks = [];
+      [[0, 0, 0.09, 1.5], [0.25, 0.3, 0.55, 0.08], [-0.28, -0.2, 0.55, 0.08], [0.3, -0.4, 0.4, 0.07], [-0.25, 0.4, 0.4, 0.07]].forEach(([x, z, w, d]) => {
+        const y = 0.7 + 0.585 * Math.sqrt(Math.max(0.1, 1 - (x / 0.8) ** 2 - (z / 0.92) ** 2));
+        const c = box(w, 0.07, d, 0xff7a12, x, y, z, true); body.add(c); cracks.push(c);
+      });
+      const head = new THREE.Group(); head.position.set(0, 0.55, 0.92); body.add(head);
+      head.add(box(0.55, 0.4, 0.35, 0x2a2428));
+      head.add(box(0.13, 0.11, 0.05, 0xffc21a, -0.15, 0.05, 0.19, true), box(0.13, 0.11, 0.05, 0xffc21a, 0.15, 0.05, 0.19, true));
+      head.add(box(0.07, 0.07, 0.35, 0x111014, -0.2, -0.14, 0.3), box(0.07, 0.07, 0.35, 0x111014, 0.2, -0.14, 0.3));
+      const legs = [];
+      for (const side of [-1, 1]) for (const z of [-0.5, 0, 0.5]) {
+        const leg = new THREE.Group(); leg.position.set(side * 0.6, 0.45, z);
+        leg.add(box(0.45, 0.13, 0.13, 0x39323a, side * 0.22), box(0.13, 0.45, 0.13, 0x39323a, side * 0.42, -0.22));
+        body.add(leg); legs.push({ leg, side, z });
+      }
+      return { root, body, head, legs, cracks };
+    },
+    update(mob, dt) {
+      const p = MF.player, parts = mob.parts, E_ = MF.entities;
+      mob.t += dt;
+      const pose = tuck => {
+        parts.legs.forEach((l, i) => { l.leg.position.x = l.side * (0.6 - tuck * 0.42); l.leg.rotation.z = -l.side * tuck * 1.1; l.leg.rotation.y = tuck ? 0 : Math.sin(mob.age * 6 + i * 2) * 0.35; });
+        parts.head.position.z = 0.92 - tuck * 0.45;
+      };
+      if (mob.state === 'wander') {
+        if (mob.t > 3) { mob.t = 0; mob.yaw += (Math.random() - 0.5) * 2.5; }
+        if (walk(mob, dt, 0.9)) mob.yaw += 2;
+        pose(0); parts.body.rotation.x = 0;
+        if (mob.age > 2 && sees(mob, 12) && !p.dead) { mob.state = 'curl'; mob.t = 0; MF.audio.tone(90, 1.2, 'sawtooth', 0.25, 300); }
+      } else if (mob.state === 'curl') {
+        // Waarschuwing van 1,4 s: genoeg tijd om te vluchten, te schuilen of te slaan.
+        walk(mob, dt, 0);
+        const k = Math.min(1, mob.t / 0.7);
+        pose(k);
+        mob.yaw = Math.atan2(p.pos.x - mob.pos.x, p.pos.z - mob.pos.z);
+        parts.body.position.x = Math.sin(mob.t * 45) * 0.04 * k;
+        parts.body.scale.setScalar(1 - 0.12 * k);
+        parts.cracks.forEach(c => c.material.color.setHex(Math.sin(mob.t * 20) > 0 ? 0xffe27a : 0xff5a0a));
+        if (mob.t > 1.4) {
+          // De richting ligt nu vast, dus opzij stappen werkt.
+          const dx = p.pos.x - mob.pos.x, dz = p.pos.z - mob.pos.z, d = Math.hypot(dx, dz) || 1;
+          mob.vel.set(dx / d * 9.5, 4, dz / d * 9.5);
+          mob.state = 'ball'; mob.t = 0; mob.bounces = 0; parts.body.position.x = 0;
+          MF.audio.burst(900, 0.5, 0.4);
+        }
+      } else {
+        const W = MF.world, r = 0.55;
+        parts.body.rotation.x += dt * 14;
+        mob.vel.y -= 18 * dt;
+        let boom = mob.t > 4;
+        const steps = 4, h = dt / steps;
+        for (let i = 0; i < steps && !boom; i++) {
+          const nx = mob.pos.x + mob.vel.x * h, ny = mob.pos.y + mob.vel.y * h, nz = mob.pos.z + mob.vel.z * h;
+          if (W.collides(nx, mob.pos.y + 0.05, nz, r, 0.9)) boom = true;
+          else { mob.pos.x = nx; mob.pos.z = nz; }
+          if (W.collides(mob.pos.x, ny, mob.pos.z, r, 0.9)) {
+            // Zachte stuiter op de grond; een harde klap laat hem ontploffen.
+            if (mob.vel.y < -11 || ++mob.bounces > 3) boom = true;
+            else mob.vel.y = Math.abs(mob.vel.y) * 0.75 + 1.5;
+          } else mob.pos.y = ny;
+          if (Math.hypot(p.pos.x - mob.pos.x, p.pos.z - mob.pos.z) < 0.9 && Math.abs(p.pos.y - mob.pos.y) < 1.5) boom = true;
+        }
+        if (Math.random() < 0.7) E_.particles(mob.pos.x, mob.pos.y + 0.5, mob.pos.z, Math.random() < 0.5 ? 0xff6a10 : 0xffc93a, 2, 1);
+        if (boom) { const { x, y, z } = mob.pos; E_.remove(mob); E_.explode(x, y + 0.4, z, 2.7, 11); }
+      }
+    }
+  };
+
+  MF.mobs.woolly = {
+    label: 'Wolschaap', hp: 8, radius: 0.5, height: 1.1, drop: 'apple',
+    model() {
+      const root = new THREE.Group();
+      root.add(box(0.8, 0.7, 1.1, 0xeee8da, 0, 0.75), box(0.45, 0.45, 0.4, 0xcaa98a, 0, 1.05, 0.7));
+      root.add(box(0.07, 0.07, 0.03, 0x111111, -0.12, 1.12, 0.91, true), box(0.07, 0.07, 0.03, 0x111111, 0.12, 1.12, 0.91, true));
+      const legs = [[-0.28, -0.38], [0.28, -0.38], [-0.28, 0.38], [0.28, 0.38]].map(([x, z]) => { const l = box(0.18, 0.45, 0.18, 0x8a7560, x, 0.22, z); root.add(l); return l; });
+      return { root, legs };
+    },
+    update(mob, dt) {
+      mob.t += dt;
+      // Slim: vlucht voor de speler na een klap en mijdt water.
+      if (mob.panic > 0) { mob.panic -= dt; mob.yaw = Math.atan2(mob.pos.x - MF.player.pos.x, mob.pos.z - MF.player.pos.z); }
+      else if (mob.t > 2 + Math.random() * 3) { mob.t = 0; mob.moving = Math.random() < 0.6; mob.yaw += (Math.random() - 0.5) * 3; }
+      const speed = mob.panic > 0 ? 3.2 : mob.moving ? 1 : 0;
+      const ax = Math.floor(mob.pos.x + Math.sin(mob.yaw)), az = Math.floor(mob.pos.z + Math.cos(mob.yaw));
+      if (speed && MF.world.block(ax, Math.floor(mob.pos.y - 0.5), az).liquid) mob.yaw += Math.PI;
+      if (walk(mob, dt, speed)) mob.yaw += 1.8;
+      mob.parts.legs.forEach((l, i) => (l.rotation.x = speed ? Math.sin(mob.age * 8 + (i % 3 ? 3 : 0)) * 0.5 : 0));
+    }
+  };
+
+  let spawnTimer = 0;
+  function naturalSpawn(dt) {
+    spawnTimer += dt;
+    if (spawnTimer < 3 || MF.world.dim !== 'overworld' || list.length >= 10) return;
+    spawnTimer = 0;
+    const p = MF.player.pos, a = Math.random() * 6.28, d = 16 + Math.random() * 16;
+    const x = Math.floor(p.x + Math.cos(a) * d), z = Math.floor(p.z + Math.sin(a) * d);
+    if (!MF.world.loaded(x, z)) return;
+    let y = MF.HEIGHT - 2;
+    while (y > 1 && !MF.world.block(x, y, z).solid && !MF.world.block(x, y, z).liquid) y--;
+    const ground = MF.world.block(x, y, z).name, night = Math.sin(MF.state.time * 6.283) < 0;
+    const beetles = list.filter(m => m.type === 'magma_beetle').length;
+    if ((ground === 'basalt' || (night && MF.state.mode === 'survival' && Math.random() < 0.25)) && beetles < 2) E.spawn('magma_beetle', x + 0.5, y + 1, z + 0.5);
+    else if (ground === 'grass' && !night && list.length - beetles < 6) E.spawn('woolly', x + 0.5, y + 1, z + 0.5);
+  }
+
+  E.update = dt => {
+    naturalSpawn(dt);
+    for (const m of [...list]) {
+      if (!list.includes(m)) continue;
+      if (!MF.world.loaded(Math.floor(m.pos.x), Math.floor(m.pos.z)) || m.pos.y < -10) { E.remove(m); continue; }
+      m.age += dt;
+      m.def.update(m, dt);
+      m.model.position.copy(m.pos);
+      m.model.rotation.y = m.yaw;
+      if (m.flash > 0) m.flash -= dt;
+      m.model.scale.setScalar(m.flash > 0 ? 1.12 : 1);
+    }
+    for (let i = particles.length - 1; i >= 0; i--) {
+      const q = particles[i];
+      q.life -= dt; q.v.y -= 12 * dt; q.m.position.addScaledVector(q.v, dt);
+      if (q.life <= 0) { scene.remove(q.m); q.m.geometry.dispose(); q.m.material.dispose(); particles.splice(i, 1); }
+    }
+  };
+})();
+</script>
+<script>
+// ===== js/minewire.js =====
+// Minewire: A) signalen (sterkte 0-15) en B) energie (opwekken, opslaan, verbruiken).
+(() => {
+  // Alle Minewire-blokken die de simulatie moet volgen.
+  const TRACKED = new Set(['wire_dust', 'wire_dust_on', 'wire_pipe', 'lever', 'lever_on', 'button', 'button_on', 'plate', 'plate_on',
+    'wire_torch', 'wire_torch_off', 'repeater', 'repeater_on', 'lamp', 'lamp_on', 'boom', 'solar', 'cable', 'battery', 'elamp', 'elamp_on']);
+  const parts = new Map();   // "x,y,z" -> {x,y,z}
+  let timer = 0, clock = 0;
+  const W = () => MF.world;
+  const name = (x, y, z) => W().block(x, y, z).name;
+  const meta = (x, y, z) => { const m = W().metaMap(), k = MF.key(x, y, z); return m[k] || (m[k] = {}); };
+  const is = (n, base) => n === base || n === base + '_on';
+  const conducts = n => is(n, 'wire_dust') || n === 'wire_pipe';
+  const electric = n => n === 'cable' || n === 'solar' || n === 'battery' || is(n, 'elamp');
+
+  const wire = MF.wire = {
+    changed(x, y, z, n) {
+      if (TRACKED.has(n)) parts.set(MF.key(x, y, z), { x, y, z });
+      else parts.delete(MF.key(x, y, z));
+    },
+    // Na laden of dimensiewissel: onderdelen terugzoeken in de wijzigingen.
+    rebuild() {
+      parts.clear();
+      const edits = W().edit();
+      for (const k in edits) if (TRACKED.has(MF.blocks[edits[k]].name)) { const [x, y, z] = k.split(',').map(Number); parts.set(k, { x, y, z }); }
+    },
+    power: new Map(),
+
+    interact(x, y, z) {
+      const n = name(x, y, z);
+      if (is(n, 'lever')) W().set(x, y, z, n === 'lever' ? 'lever_on' : 'lever');
+      else if (n === 'button') { W().set(x, y, z, 'button_on'); meta(x, y, z).until = clock + 1; }
+      else if (is(n, 'repeater')) { const m = meta(x, y, z); m.delay = ((m.delay || 1) % 4) + 1; MF.ui.toast('Vertraging: ' + m.delay + ' tik'); }
+      else if (n === 'battery') { MF.ui.toast('Batterij: ' + Math.round(meta(x, y, z).charge || 0) + ' / 100'); return true; }
+      else return false;
+      MF.audio.tone(600, 0.06, 'square', 0.12);
+      return true;
+    },
+
+    update(dt) {
+      timer += dt;
+      if (timer < 0.1) return;
+      timer -= 0.1; clock += 0.1;
+      if (parts.size) { signals(); energy(); }
+    }
+  };
+
+  function signals() {
+    const power = new Map(), queue = [];
+    const feed = (x, y, z, level) => {
+      const k = MF.key(x, y, z);
+      if (level > (power.get(k) || 0)) { power.set(k, level); if (conducts(name(x, y, z))) queue.push([x, y, z, level]); }
+    };
+    // 1. Bronnen
+    for (const p of parts.values()) {
+      if (!W().loaded(p.x, p.z)) continue;
+      const n = name(p.x, p.y, p.z), { x, y, z } = p;
+      if (n === 'button_on' && clock >= (meta(x, y, z).until || 0)) { W().set(x, y, z, 'button'); continue; }
+      if (is(n, 'plate')) {
+        const on = [MF.player, ...MF.entities.list].some(e => Math.floor(e.pos.x) === x && Math.floor(e.pos.z) === z && Math.abs(e.pos.y - y) < 0.6);
+        if (on !== (n === 'plate_on')) W().set(x, y, z, on ? 'plate_on' : 'plate');
+        if (on) MF.NEIGHBORS.forEach(([a, b, c]) => feed(x + a, y + b, z + c, 15));
+      } else if (n === 'lever_on' || n === 'button_on') MF.NEIGHBORS.forEach(([a, b, c]) => feed(x + a, y + b, z + c, 15));
+      else if (n === 'wire_torch') MF.NEIGHBORS.forEach(([a, b, c]) => { if (b !== -1) feed(x + a, y + b, z + c, 15); });
+      else if (n === 'repeater_on') {
+        const [a, , c] = MF.DIRS[meta(x, y, z).dir || 0];
+        feed(x + a, y, z + c, 15);
+      }
+    }
+    // 2. Verspreiden door stof en kabelblokken (ook één blok omhoog of omlaag)
+    while (queue.length) {
+      const [x, y, z, level] = queue.shift();
+      if (level <= 1) continue;
+      for (const [a, b, c] of MF.NEIGHBORS) feed(x + a, y + b, z + c, level - 1);
+      for (const [a, , c] of MF.DIRS) for (const b of [-1, 1]) if (conducts(name(x + a, y + b, z + c))) feed(x + a, y + b, z + c, level - 1);
+    }
+    wire.power = power;
+    // 3. Onderdelen laten reageren
+    for (const p of [...parts.values()]) {
+      const { x, y, z } = p;
+      if (!W().loaded(x, z)) continue;
+      const n = name(x, y, z), powered = (power.get(MF.key(x, y, z)) || 0) > 0;
+      if (is(n, 'wire_dust') && powered !== (n === 'wire_dust_on')) W().set(x, y, z, powered ? 'wire_dust_on' : 'wire_dust');
+      else if (is(n, 'lamp') && powered !== (n === 'lamp_on')) W().set(x, y, z, powered ? 'lamp_on' : 'lamp');
+      else if (n === 'boom' && powered) { W().set(x, y, z, 'air'); MF.entities.explode(x + 0.5, y + 0.5, z + 0.5, 3, 12); }
+      else if (n === 'wire_torch' || n === 'wire_torch_off') {
+        // NIET-poort: de fakkel gaat uit als het blok eronder stroom krijgt.
+        const off = (power.get(MF.key(x, y - 1, z)) || 0) > 0;
+        if (off !== (n === 'wire_torch_off')) W().set(x, y, z, off ? 'wire_torch_off' : 'wire_torch');
+      } else if (is(n, 'repeater')) {
+        const m = meta(x, y, z), [a, , c] = MF.DIRS[m.dir || 0];
+        const input = (power.get(MF.key(x - a, y, z - c)) || 0) > 0 || ['lever_on', 'button_on', 'wire_torch', 'plate_on', 'repeater_on'].includes(name(x - a, y, z - c));
+        if (input !== (n === 'repeater_on')) {
+          m.wait = (m.wait || 0) + 1;
+          if (m.wait >= (m.delay || 1)) { W().set(x, y, z, input ? 'repeater_on' : 'repeater'); m.wait = 0; }
+        } else m.wait = 0;
+      }
+    }
+  }
+
+  // Energie: elk verbonden net telt opwekking, verbruik en opslag op.
+  function energy() {
+    const seen = new Set();
+    const sunny = MF.world.dim === 'aether' || (Math.sin(MF.state.time * 6.283) > 0.1 && !MF.state.raining);
+    for (const p of parts.values()) {
+      if (seen.has(MF.key(p.x, p.y, p.z)) || !electric(name(p.x, p.y, p.z))) continue;
+      const net = [p];
+      seen.add(MF.key(p.x, p.y, p.z));
+      for (let i = 0; i < net.length; i++) for (const [a, b, c] of MF.NEIGHBORS) {
+        const x = net[i].x + a, y = net[i].y + b, z = net[i].z + c, k = MF.key(x, y, z);
+        if (!seen.has(k) && electric(name(x, y, z))) { seen.add(k); net.push({ x, y, z }); }
+      }
+      const of = t => net.filter(q => is(name(q.x, q.y, q.z), t));
+      const panels = of('solar'), lamps = of('elamp'), batteries = of('battery');
+      let supply = sunny ? panels.length * 2 : 0;
+      const demand = lamps.length;
+      let stored = batteries.reduce((s, q) => s + (meta(q.x, q.y, q.z).charge || 0), 0);
+      const enough = supply >= demand || stored + supply >= demand;
+      stored = Math.max(0, Math.min(batteries.length * 100, stored + (supply - (enough ? demand : 0)) * 0.1));
+      batteries.forEach(q => (meta(q.x, q.y, q.z).charge = stored / batteries.length));
+      const on = demand > 0 && enough;
+      lamps.forEach(q => { if ((name(q.x, q.y, q.z) === 'elamp_on') !== on) W().set(q.x, q.y, q.z, on ? 'elamp_on' : 'elamp'); });
+    }
+  }
+})();
+</script>
+<script>
+// ===== js/player.js =====
+// Speler: beweging, zwemmen, gezondheid, inventaris, slopen en bouwen.
+(() => {
+  const R = 0.3, H = 1.75, EYE = 1.62;
+  const P = MF.player = {
+    pos: new THREE.Vector3(8, 60, 8), vel: new THREE.Vector3(), yaw: 0, pitch: -0.1,
+    hp: 20, air: 10, dead: false, fly: false, inv: [], sel: 0,
+    move: { x: 0, y: 0 }, jump: false, down: false, breaking: false,
+    breakKey: null, breakProgress: 0, cooldown: 0, onGround: false, portalTime: 0
+  };
+  const SLOTS = 36;
+
+  P.clearInventory = () => { P.inv = new Array(SLOTS).fill(null); };
+  P.clearInventory();
+  P.count = id => P.inv.reduce((s, it) => s + (it && it.id === id ? it.n : 0), 0);
+  P.give = (id, n) => {
+    const tool = MF.items[id].damage || MF.items[id].armor;
+    let slot = !tool && P.inv.find(it => it && it.id === id && it.n < 99);
+    if (slot) slot.n += n;
+    else {
+      const i = P.inv.indexOf(null);
+      if (i < 0) { MF.ui.toast('Inventaris vol'); return false; }
+      P.inv[i] = { id, n };
+    }
+    MF.ui.hotbar();
+    return true;
+  };
+  P.take = (id, n) => {
+    for (let i = 0; i < SLOTS && n > 0; i++) {
+      const it = P.inv[i];
+      if (!it || it.id !== id) continue;
+      const k = Math.min(n, it.n);
+      it.n -= k; n -= k;
+      if (!it.n) P.inv[i] = null;
+    }
+    MF.ui.hotbar();
+  };
+  P.held = () => { const it = P.inv[P.sel]; return it ? MF.items[it.id] : null; };
+
+  P.dir = () => new THREE.Vector3(-Math.sin(P.yaw) * Math.cos(P.pitch), Math.sin(P.pitch), -Math.cos(P.yaw) * Math.cos(P.pitch));
+  P.eye = () => P.pos.clone().setY(P.pos.y + EYE);
+
+  P.hurt = (amount, knock) => {
+    if (MF.state.mode === 'creative' || P.dead || amount <= 0) return;
+    const armor = Math.max(0, ...P.inv.map(it => (it && MF.items[it.id].armor) || 0));
+    P.hp -= amount * (1 - armor);
+    if (knock && knock.lengthSq()) { knock.normalize(); P.vel.x += knock.x * 8; P.vel.z += knock.z * 8; P.vel.y += 5; }
+    MF.ui.flash(); MF.audio.tone(220, 0.2, 'square', 0.2, -120);
+    if (P.hp <= 0) { P.hp = 0; P.dead = true; MF.ui.death(); }
+    MF.ui.stats();
+  };
+
+  const liquidAt = y => MF.world.block(Math.floor(P.pos.x), Math.floor(y), Math.floor(P.pos.z));
+
+  function moveAxis(axis, amount) {
+    if (!amount) return false;
+    const steps = Math.ceil(Math.abs(amount) / 0.2), d = amount / steps;
+    for (let i = 0; i < steps; i++) {
+      P.pos[axis] += d;
+      if (MF.world.collides(P.pos.x, P.pos.y, P.pos.z, R, H)) { P.pos[axis] -= d; return true; }
+    }
+    return false;
+  }
+
+  P.update = dt => {
+    if (P.dead || !MF.world.loaded(Math.floor(P.pos.x), Math.floor(P.pos.z))) return;
+    const feet = liquidAt(P.pos.y + 0.2), head = liquidAt(P.pos.y + EYE), inLiquid = feet.liquid || liquidAt(P.pos.y + 1).liquid;
+    // Looprichting volgt altijd de kijkrichting: elke frame opnieuw uit yaw berekend.
+    const speed = P.fly ? 10 : inLiquid ? 3 : 4.8;
+    const sin = Math.sin(P.yaw), cos = Math.cos(P.yaw), mx = P.move.x, fw = P.move.y;
+    const tx = (-sin * fw + cos * mx) * speed, tz = (-cos * fw - sin * mx) * speed;
+    const grip = Math.min(1, dt * (P.onGround || P.fly ? 14 : 5));
+    P.vel.x += (tx - P.vel.x) * grip;
+    P.vel.z += (tz - P.vel.z) * grip;
+    if (P.fly) P.vel.y = (P.jump ? 8 : 0) - (P.down ? 8 : 0);
+    else if (inLiquid) {
+      const target = P.jump ? 3.2 : P.down ? -3.5 : -1.2;
+      P.vel.y += (target - P.vel.y) * Math.min(1, dt * 6);
+    } else {
+      P.vel.y -= 24 * dt;
+      if (P.jump && P.onGround) P.vel.y = 8.2;
+    }
+    const hitX = moveAxis('x', P.vel.x * dt), hitZ = moveAxis('z', P.vel.z * dt);
+    if (inLiquid && (hitX || hitZ) && P.jump) P.vel.y = 6; // uit het water klimmen
+    const falling = P.vel.y;
+    const hitY = moveAxis('y', P.vel.y * dt);
+    P.onGround = hitY && falling < 0;
+    if (hitY) {
+      if (falling < -13 && !inLiquid) P.hurt((-falling - 13) * 1.4);
+      P.vel.y = 0;
+    }
+
+    if (feet.fluid === 'lava') { P.hurt(dt * 6); }
+    const beforeAir = Math.ceil(P.air);
+    P.air = head.liquid && MF.state.mode === 'survival' ? P.air - dt * 0.7 : Math.min(10, P.air + dt * 5);
+    if (P.air <= 0) { P.air = 0; P.hurt(dt * 3); }
+    if (Math.ceil(P.air) !== beforeAir) MF.ui.stats();
+    if (P.hp < 20 && !P.dead) {
+      P.regen = (P.regen || 0) + dt;
+      if (P.regen > 5) { P.regen = 0; P.hp = Math.min(20, P.hp + 1); MF.ui.stats(); }
+    }
+
+    // Portaal
+    if (liquidAt(P.pos.y + 0.5).name === 'aether_portal') {
+      P.portalTime += dt;
+      if (P.portalTime > 1.2) { P.portalTime = -4; MF.travel(MF.world.dim === 'aether' ? 'overworld' : 'aether', true); }
+    } else P.portalTime = Math.min(P.portalTime + dt * (P.portalTime < 0 ? 1 : -1), 0);
+
+    if (P.pos.y < -20) {
+      const back = MF.dimensions[MF.world.dim].voidReturn;
+      if (back) { MF.travel(back); P.pos.y = MF.HEIGHT + 4; P.vel.set(0, 0, 0); P.softLanding = true; }
+      else { P.hurt(100); P.pos.y = MF.HEIGHT; }
+    }
+    if (P.softLanding) { P.vel.y = Math.max(P.vel.y, -10); if (P.onGround || inLiquid) P.softLanding = false; }
+
+    P.cooldown -= dt;
+    if (P.breaking) breakStep(dt); else { P.breakProgress = 0; P.breakKey = null; }
+  };
+
+  function breakStep(dt) {
+    const origin = P.eye(), dir = P.dir(), item = P.held();
+    const hit = MF.world.raycast(origin, dir, 6);
+    const mob = MF.entities.pick(origin, dir, hit ? Math.min(4, hit.dist) : 4);
+    if (mob) {
+      if (P.cooldown <= 0) { P.cooldown = 0.45; MF.entities.damage(mob, (item && item.damage) || 2); }
+      return;
+    }
+    if (!hit || hit.block.hard === Infinity) return;
+    const k = MF.key(hit.x, hit.y, hit.z);
+    if (k !== P.breakKey) { P.breakKey = k; P.breakProgress = 0; }
+    const creative = MF.state.mode === 'creative';
+    const good = item && item.tool === hit.block.tool;
+    P.breakProgress += creative ? (P.cooldown <= 0 ? 1 : 0) : dt * (good ? item.speed : 1) / hit.block.hard;
+    if (!creative && Math.random() < dt * 8) MF.audio.burst(900, 0.06, 0.15);
+    if (P.breakProgress < 1) return;
+    P.breakProgress = 0; P.cooldown = 0.25;
+    MF.world.set(hit.x, hit.y, hit.z, 'air');
+    delete MF.world.metaMap()[k];
+    MF.physics.afterBreak(hit.x, hit.y, hit.z, hit.block);
+    MF.entities.particles(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5, 0x998877, 7);
+    MF.audio.burst(1400, 0.14, 0.35);
+    // Planten en losse onderdelen op dit blok vallen mee.
+    const above = MF.world.block(hit.x, hit.y + 1, hit.z);
+    const drops = [hit.block];
+    if (above.shape !== 'cube' && above.name !== 'air') { MF.world.set(hit.x, hit.y + 1, hit.z, 'air'); drops.push(above); }
+    if (!creative) for (const b of drops) {
+      // Erts heeft een houweel nodig.
+      if (b === hit.block && b.name.endsWith('_ore') && !(item && item.tool === 'pickaxe')) { MF.ui.toast('Gebruik een houweel voor erts'); continue; }
+      if (b.drop && MF.items[b.drop]) P.give(b.drop, 1);
+      if (b.name.endsWith('leaves') && Math.random() < 0.08) P.give('apple', 1);
+    }
+  }
+
+  // Bouwen of het gehouden item gebruiken. Geeft eerst voorrang aan schakelaars.
+  P.use = () => {
+    if (P.dead) return;
+    const item = P.held(), origin = P.eye(), dir = P.dir(), creative = MF.state.mode === 'creative';
+    if (item && item.heal && (creative || P.hp < 20)) {
+      P.hp = Math.min(20, P.hp + item.heal);
+      if (!creative) P.take(item.id, 1);
+      MF.ui.stats(); MF.audio.tone(400, 0.15, 'sine', 0.2, 200);
+      return;
+    }
+    let hit = MF.world.raycast(origin, dir, 6, !!item && item.id === 'bucket');
+    if (!hit) return;
+    if (MF.wire.interact(hit.x, hit.y, hit.z)) return;
+    if (!item) return;
+    const x = hit.x + hit.face[0], y = hit.y + hit.face[1], z = hit.z + hit.face[2];
+    const swap = id => { if (!creative) P.inv[P.sel] = { id, n: 1 }; MF.ui.hotbar(); };
+    if (item.id === 'bucket') { if (hit.block.name === 'water' && (creative || P.count('bucket'))) { MF.world.set(hit.x, hit.y, hit.z, 'air'); if (!creative) { P.take('bucket', 1); P.give('water_bucket', 1); } } return; }
+    if (item.id === 'water_bucket') {
+      if (lightPortal(x, y, z)) MF.ui.toast('Het Aetherportaal opent');
+      else MF.world.set(x, y, z, 'water');
+      swap('bucket');
+      return;
+    }
+    if (item.spawn) { MF.entities.spawn(item.spawn, x + 0.5, y, z + 0.5); if (!creative) P.take(item.id, 1); return; }
+    if (!item.block) return;
+    const target = MF.world.block(x, y, z), def = MF.blocks[MF.id[item.block]];
+    if (y < 0 || y >= MF.HEIGHT || !(target.name === 'air' || target.liquid || target.name === 'tallgrass')) return;
+    if (def.shape !== 'cube' && !MF.world.block(x, y - 1, z).solid) { MF.ui.toast('Plaats dit op een vast blok'); return; }
+    if (def.solid) {
+      const overlaps = e => x + 1 > e.x - R && x < e.x + R && z + 1 > e.z - R && z < e.z + R && y + 1 > e.y && y < e.y + H;
+      if (overlaps(P.pos)) return;
+    }
+    if (def.name === 'repeater') {
+      const dirIndex = Math.abs(dir.x) > Math.abs(dir.z) ? (dir.x > 0 ? 1 : 3) : (dir.z > 0 ? 2 : 0);
+      MF.world.metaMap()[MF.key(x, y, z)] = { dir: dirIndex, delay: 1 };
+    }
+    MF.world.set(x, y, z, def.name);
+    MF.audio.burst(700, 0.09, 0.3);
+    if (!creative) P.take(item.id, 1);
+  };
+
+  // Klassiek frame van glowstone (binnenmaat 2 breed, 3 hoog), aangezet met water.
+  function lightPortal(x, y, z) {
+    const get = (a, b, c) => MF.world.block(a, b, c).name;
+    for (const [ax, az] of [[1, 0], [0, 1]]) for (let off = 0; off < 2; off++) for (let dy = 0; dy < 3; dy++) {
+      const x0 = x - ax * off, z0 = z - az * off, y0 = y - dy;
+      let ok = true;
+      for (let i = -1; i <= 2 && ok; i++) for (let j = -1; j <= 3 && ok; j++) {
+        const edge = i === -1 || i === 2 || j === -1 || j === 3, corner = (i === -1 || i === 2) && (j === -1 || j === 3);
+        const n = get(x0 + ax * i, y0 + j, z0 + az * i);
+        if (!corner && (edge ? n !== 'glowstone' : n !== 'air')) ok = false;
+      }
+      if (ok) {
+        for (let i = 0; i < 2; i++) for (let j = 0; j < 3; j++) MF.world.set(x0 + ax * i, y0 + j, z0 + az * i, 'aether_portal');
+        return true;
+      }
+    }
+    return false;
+  }
+})();
+</script>
+<script>
+// ===== js/physics.js =====
+// Physics: vallende blokken, stromend water en lava, omvallende bomen en instortende bouwsels.
+(() => {
+  let scene, waterTimer = 0, lavaTimer = 0, gravityTimer = 0;
+  const falling = [], fluidQueue = new Set(), lavaQueue = new Set(), gravityQueue = new Set(), geometries = {};
+  let material;
+  const W = () => MF.world;
+  const parse = k => k.split(',').map(Number);
+  const isLog = n => n === 'log' || n === 'sky_log';
+  const replaceable = b => b.name === 'air' || !!b.fluid || b.shape === 'cross';
+
+  function geometry(def) {
+    if (geometries[def.name]) return geometries[def.name];
+    const g = new THREE.BoxGeometry(0.98, 0.98, 0.98), uv = g.attributes.uv, { TS, CELL, PADPX } = MF.TEX, size = MF.ATLAS_COLS * CELL;
+    for (let f = 0; f < 6; f++) {
+      const t = def.tiles[f], x = (t % MF.ATLAS_COLS) * CELL + PADPX, y = Math.floor(t / MF.ATLAS_COLS) * CELL + PADPX;
+      for (let i = f * 4; i < f * 4 + 4; i++) uv.setXY(i, (x + uv.getX(i) * TS) / size, 1 - (y + (1 - uv.getY(i)) * TS) / size);
+    }
+    return (geometries[def.name] = g);
+  }
+
+  // Los blok als voorwerp. land = true: het wordt weer een blok als het neerkomt.
+  function launch(def, x, y, z, vx, vy, vz, land) {
+    if (falling.length >= 220) return false;
+    const mesh = new THREE.Mesh(geometry(def), material);
+    mesh.position.set(x, y + 0.5, z);
+    if (!land) mesh.scale.setScalar(0.35);
+    scene.add(mesh);
+    falling.push({ def, mesh, v: new THREE.Vector3(vx, vy, vz), spin: (Math.random() - 0.5) * (land ? Math.abs(vx) + Math.abs(vz) : 12), land, life: land ? 8 : 2.5 });
+    return true;
+  }
+
+  const PH = MF.physics = {
+    falling,
+    init(s) {
+      scene = s;
+      const tex = new THREE.CanvasTexture(MF.atlas);
+      tex.magFilter = THREE.NearestFilter;
+      material = new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.4 });
+    },
+    clear() {
+      falling.forEach(f => scene && scene.remove(f.mesh));
+      falling.length = 0; fluidQueue.clear(); lavaQueue.clear(); gravityQueue.clear();
+    },
+    debris(def, x, y, z, vx, vy, vz) { if (def.tiles) launch(def, x, y, z, vx, vy, vz, false); },
+
+    // Wordt bij elke blokwijziging aangeroepen.
+    changed(x, y, z) {
+      for (const [a, b, c] of [[0, 0, 0], ...MF.NEIGHBORS]) {
+        const def = W().block(x + a, y + b, z + c), k = MF.key(x + a, y + b, z + c);
+        if (def.falls) gravityQueue.add(k);
+        if (def.fluid) (def.fluid === 'water' ? fluidQueue : lavaQueue).add(k);
+        else if (replaceable(def)) { fluidQueue.add(k); lavaQueue.add(k); }
+      }
+    },
+
+    afterBreak(x, y, z, broken) {
+      if (isLog(broken.name)) fellTree(x, y, z);
+      else if (MF.state.collapse !== false) collapse(x, y, z);
+    },
+
+    update(dt) {
+      gravityTimer += dt; waterTimer += dt; lavaTimer += dt;
+      if (gravityTimer > 0.08) { gravityTimer = 0; gravity(); }
+      if (waterTimer > 0.22) { waterTimer = 0; flow('water', fluidQueue, 1); }
+      if (lavaTimer > 0.8) { lavaTimer = 0; flow('lava', lavaQueue, 2); }
+      move(dt);
+    }
+  };
+
+  function gravity() {
+    const batch = [...gravityQueue].slice(0, 80);
+    for (const k of batch) {
+      gravityQueue.delete(k);
+      const [x, y, z] = parse(k), def = W().block(x, y, z);
+      if (!def.falls || y <= 0 || !replaceable(W().block(x, y - 1, z))) continue;
+      if (launch(def, x + 0.5, y, z + 0.5, 0, 0, 0, true)) W().set(x, y, z, 'air');
+    }
+  }
+
+  function flow(fluid, queue, step) {
+    const batch = [...queue].slice(0, 160), changes = [];
+    for (const k of batch) {
+      queue.delete(k);
+      const [x, y, z] = parse(k);
+      if (y < 0 || y >= MF.HEIGHT || !W().loaded(x, z)) continue;
+      const def = W().block(x, y, z);
+      if (def.fluid ? def.fluid !== fluid : !replaceable(def)) continue;
+      // Water en lava samen worden steen.
+      if (fluid === 'lava' && def.fluid && MF.NEIGHBORS.some(([a, b, c]) => W().block(x + a, y + b, z + c).fluid === 'water')) { changes.push([x, y, z, def.level === 7 ? 'obsidian' : 'cobble']); continue; }
+      if (def.level === 7) continue;
+      let level = W().block(x, y + 1, z).fluid === fluid ? 6 : 0, sources = 0;
+      for (const [a, , c] of MF.DIRS) {
+        const n = W().block(x + a, y, z + c);
+        if (n.fluid !== fluid) continue;
+        if (n.level === 7) sources++;
+        const under = W().block(x + a, y - 1, z + c);
+        if (n.level === 7 || under.solid || under.level === 7) level = Math.max(level, n.level - step);
+      }
+      const below = W().block(x, y - 1, z);
+      if (fluid === 'water' && sources >= 2 && (below.solid || below.level === 7)) level = 7;
+      const name = level <= 0 ? (def.fluid ? 'air' : null) : level === 7 ? fluid : fluid + '_' + level;
+      if (name && name !== def.name) changes.push([x, y, z, name]);
+    }
+    for (const [x, y, z, name] of changes) W().set(x, y, z, name);
+  }
+
+  function move(dt) {
+    for (let i = falling.length - 1; i >= 0; i--) {
+      const f = falling[i], p = f.mesh.position;
+      f.life -= dt; f.v.y -= 22 * dt;
+      const nx = p.x + f.v.x * dt, nz = p.z + f.v.z * dt, ny = p.y + Math.max(-20, f.v.y) * dt;
+      if (W().block(Math.floor(nx), Math.floor(p.y), Math.floor(nz)).solid) { f.v.x *= -0.2; f.v.z *= -0.2; }
+      else { p.x = nx; p.z = nz; }
+      const bx = Math.floor(p.x), bz = Math.floor(p.z), half = f.land ? 0.5 : 0.18;
+      const hit = W().block(bx, Math.floor(ny - half), bz).solid;
+      f.mesh.rotation.x += f.spin * dt * 0.6; f.mesh.rotation.z += f.spin * dt * 0.4;
+      // Een vallend blok dat jou raakt doet pijn.
+      const me = MF.player.pos;
+      if (f.land && f.v.y < -7 && !f.hurt && Math.abs(p.x - me.x) < 0.7 && Math.abs(p.z - me.z) < 0.7 && p.y > me.y && p.y < me.y + 2.1) { f.hurt = true; MF.player.hurt(3); }
+      let done = f.life <= 0;
+      if (hit && f.land) {
+        let y = Math.floor(ny - half) + 1;
+        while (y < MF.HEIGHT - 1 && !replaceable(W().block(bx, y, bz))) y++;
+        if (f.def.name.endsWith('leaves')) MF.entities.particles(p.x, y, p.z, 0x4a9a3a, 3, 2);
+        else { W().set(bx, y, bz, f.def.name); MF.audio.burst(500, 0.12, 0.25); }
+        done = true;
+      } else if (hit) { f.v.y = Math.abs(f.v.y) * 0.4; f.v.x *= 0.7; f.v.z *= 0.7; }
+      else p.y = ny;
+      if (done || p.y < -10) { scene.remove(f.mesh); falling.splice(i, 1); }
+    }
+  }
+
+  // Zoekt een verbonden groep blokken. Geeft null als de groep steun heeft of te groot is.
+  function group(start, member, supported, limit, offsets) {
+    const seen = new Set([MF.key(...start)]), list = [start];
+    for (let i = 0; i < list.length; i++) {
+      const [x, y, z] = list[i];
+      if (supported(x, y, z)) return null;
+      for (const [a, b, c] of offsets) {
+        const p = [x + a, y + b, z + c], k = MF.key(...p);
+        if (seen.has(k) || !member(...p)) continue;
+        seen.add(k); list.push(p);
+        if (list.length > limit) return null;
+      }
+    }
+    return list;
+  }
+  const AROUND = [];
+  for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) if (a || b || c) AROUND.push([a, b, c]);
+
+  function fellTree(x, y, z) {
+    const logAt = (a, b, c) => isLog(W().block(a, b, c).name);
+    // Staat op de grond: er zit een vast blok onder dat geen stam of blad is.
+    const grounded = (a, b, c) => { const u = W().block(a, b - 1, c); return u.solid && !isLog(u.name) && !u.name.endsWith('leaves'); };
+    for (const [a, b, c] of AROUND) {
+      if (b < 0 || !logAt(x + a, y + b, z + c)) continue;
+      const logs = group([x + a, y + b, z + c], logAt, grounded, 120, AROUND);
+      if (!logs) continue;
+      const leaves = new Map();
+      for (const [lx, ly, lz] of logs) for (let i = -3; i <= 3; i++) for (let j = -1; j <= 2; j++) for (let k = -3; k <= 3; k++) {
+        const name = W().block(lx + i, ly + j, lz + k).name;
+        if (name.endsWith('leaves')) leaves.set(MF.key(lx + i, ly + j, lz + k), [lx + i, ly + j, lz + k]);
+      }
+      // Valt van de speler weg, hogere delen sneller.
+      let dx = x + 0.5 - MF.player.pos.x, dz = z + 0.5 - MF.player.pos.z;
+      const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+      for (const [px, py, pz] of [...logs, ...leaves.values()]) {
+        const def = W().block(px, py, pz), speed = Math.max(0, py - y) * 0.55;
+        if (def.name === 'air') continue;
+        W().set(px, py, pz, 'air');
+        const flew = (isLog(def.name) || Math.random() < 0.25) && launch(def, px + 0.5, py, pz + 0.5, dx * speed, 0, dz * speed, true);
+        if (!flew && isLog(def.name)) MF.player.give(def.name, 1);
+      }
+      MF.audio.burst(300, 0.9, 0.5);
+    }
+  }
+
+  // Alleen zelfgeplaatste bouwsels storten in; natuurlijk terrein blijft staan.
+  function collapse(x, y, z) {
+    const placed = (a, b, c) => W().edit()[MF.key(a, b, c)] !== undefined && W().block(a, b, c).solid;
+    const anchored = (a, b, c) => MF.NEIGHBORS.some(([i, j, k]) => W().block(a + i, b + j, c + k).solid && !placed(a + i, b + j, c + k));
+    for (const [a, b, c] of MF.NEIGHBORS) {
+      if (!placed(x + a, y + b, z + c)) continue;
+      const part = group([x + a, y + b, z + c], placed, anchored, 160, MF.NEIGHBORS);
+      if (!part) continue;
+      part.sort((p, q) => p[1] - q[1]);
+      for (const [px, py, pz] of part) {
+        const def = W().block(px, py, pz);
+        if (def.shape !== 'cube') continue;
+        if (launch(def, px + 0.5, py, pz + 0.5, (Math.random() - 0.5) * 0.6, 0, (Math.random() - 0.5) * 0.6, true)) W().set(px, py, pz, 'air');
+      }
+    }
+  }
+})();
+</script>
+<script>
+// ===== js/ui.js =====
+// Menu's: hotbar, inventaris, crafting, pauzemenu en meldingen.
+(() => {
+  const $ = id => document.getElementById(id);
+  let toastTimer;
+  const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+  const button = (text, fn) => el('button', { type: 'button', textContent: text, onclick: fn });
+
+  function slot(it, fn, selected) {
+    const b = el('button', { type: 'button', className: 'slot' + (selected ? ' sel' : '') });
+    if (it) {
+      b.append(el('img', { src: MF.icon(it.id), alt: MF.items[it.id].label }));
+      b.title = MF.items[it.id].label;
+      if (it.n > 1 && MF.state.mode === 'survival') b.append(el('b', { textContent: it.n }));
+    }
+    b.addEventListener('click', fn);
+    return b;
+  }
+
+  const UI = MF.ui = {
+    open: null,
+    toast(text) { $('toast').textContent = text; clearTimeout(toastTimer); toastTimer = setTimeout(() => ($('toast').textContent = ''), 2500); },
+    flash() { $('hurt').style.opacity = 1; setTimeout(() => ($('hurt').style.opacity = 0), 150); },
+    hotbar() {
+      const P = MF.player;
+      $('hotbar').replaceChildren(...P.inv.slice(0, 9).map((it, i) => slot(it, () => UI.select(i), i === P.sel)));
+    },
+    select(i) { MF.player.sel = i; UI.hotbar(); const it = MF.player.held(); if (it) UI.toast(it.label); },
+    stats() {
+      const P = MF.player, s = MF.state.mode === 'survival';
+      $('hearts').textContent = s ? '♥'.repeat(Math.ceil(P.hp / 2)) + '♡'.repeat(10 - Math.ceil(P.hp / 2)) : '';
+      $('air').textContent = s && P.air < 9.9 ? '●'.repeat(Math.ceil(P.air)) : '';
+    },
+    close() {
+      $('panel').hidden = true; UI.open = null; MF.state.paused = false;
+    },
+    show(title, ...nodes) {
+      const box = el('div', { className: 'box' }, el('h2', { textContent: title }), ...nodes);
+      $('panel').replaceChildren(box); $('panel').hidden = false;
+      MF.state.paused = true;
+      if (document.pointerLockElement) document.exitPointerLock();
+      if (MF.input) MF.input.reset();
+    },
+
+    inventory(picked = null) {
+      const P = MF.player, creative = MF.state.mode === 'creative';
+      const scroll = $('panel').scrollTop;
+      UI.open = 'inventory';
+      const tap = i => {
+        if (picked === null) UI.inventory(i);
+        else { [P.inv[i], P.inv[picked]] = [P.inv[picked], P.inv[i]]; if (i < 9) P.sel = i; UI.hotbar(); UI.inventory(); }
+      };
+      const grid = (from, to) => el('div', { className: 'grid' }, ...P.inv.slice(from, to).map((it, i) => slot(it, () => tap(i + from), picked === i + from)));
+      const nodes = [
+        el('div', { className: 'row' }, button('Sluiten', UI.close)),
+        el('p', { className: 'small', textContent: 'Tik op twee vakjes om ze te wisselen. De bovenste rij is je hotbar.' }),
+        grid(0, 9), el('h3', { textContent: 'Rugzak' }), grid(9, 36)
+      ];
+      if (creative) {
+        nodes.push(el('h3', { textContent: 'Alle blokken en items (komt in het gekozen hotbarvak)' }),
+          el('div', { className: 'grid' }, ...Object.keys(MF.items).map(id => slot({ id, n: 1 }, () => { P.inv[P.sel] = { id, n: 1 }; UI.hotbar(); UI.inventory(); }))));
+      } else {
+        nodes.push(el('h3', { textContent: 'Crafting' }), ...MF.recipes.map(([id, n, need]) => {
+          const has = Object.entries(need).every(([k, v]) => P.count(k) >= v);
+          const text = `${n > 1 ? n + '× ' : ''}${MF.items[id].label} — ${Object.entries(need).map(([k, v]) => `${v} ${MF.items[k].label} (${P.count(k)})`).join(', ')}`;
+          const b = el('button', { type: 'button', className: 'recipe', disabled: !has }, el('img', { src: MF.icon(id), alt: '' }), el('span', { textContent: text }));
+          b.onclick = () => {
+            if (P.inv.indexOf(null) < 0 && !P.count(id)) return UI.toast('Inventaris vol');
+            Object.entries(need).forEach(([k, v]) => P.take(k, v));
+            P.give(id, n); MF.audio.tone(500, 0.12, 'triangle', 0.2, 300); UI.inventory();
+          };
+          return { b, has };
+        }).sort((a, b) => b.has - a.has).map(r => r.b));
+      }
+      UI.show(creative ? 'Creatieve inventaris' : 'Inventaris', ...nodes);
+      $('panel').scrollTop = scroll;
+    },
+
+    menu() {
+      UI.open = 'menu';
+      const P = MF.player, creative = MF.state.mode === 'creative';
+      const nodes = [el('div', { className: 'row' },
+        button('Verder spelen', UI.close),
+        button('Wereld opslaan', () => UI.toast(MF.save() ? 'Opgeslagen' : 'Opslaan lukt niet in deze browser')),
+        button('Geluid: ' + (MF.audio.enabled ? 'aan' : 'uit'), () => { MF.audio.enabled = !MF.audio.enabled; UI.menu(); }),
+        button('Zichtafstand: ' + MF.state.renderDist, () => { MF.state.renderDist = MF.state.renderDist >= 6 ? 2 : MF.state.renderDist + 1; UI.menu(); }),
+        button('Schaduwen: ' + (MF.state.shadows ? 'aan' : 'uit'), () => { MF.setShadows(!MF.state.shadows); UI.menu(); }),
+        button('Instorten: ' + (MF.state.collapse === false ? 'uit' : 'aan'), () => { MF.state.collapse = MF.state.collapse === false; UI.menu(); }),
+        button('Volledig scherm', () => { const r = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen(); if (r) r.catch(() => {}); }),
+        button('Modus: ' + MF.state.mode, () => { MF.state.mode = creative ? 'survival' : 'creative'; P.fly = false; UI.hotbar(); UI.stats(); UI.menu(); }))];
+      if (creative) nodes.push(el('h3', { textContent: 'Creative' }), el('div', { className: 'row' },
+        button('Vliegen: ' + (P.fly ? 'aan' : 'uit'), () => { P.fly = !P.fly; UI.menu(); }),
+        ...Object.values(MF.dimensions).map(d => button('Reis naar ' + d.label, () => { MF.travel(d.id); UI.close(); })),
+        button('Dag / nacht', () => { MF.state.time = Math.sin(MF.state.time * 6.283) > 0 ? 0.75 : 0.25; UI.close(); }),
+        button('Regen aan / uit', () => { MF.state.raining = !MF.state.raining; MF.state.weatherTimer = 90; UI.close(); })));
+      nodes.push(el('h3', { textContent: 'Uitleg' }), el('p', { className: 'small', textContent: 'Aetherportaal: maak een frame van glowstone (binnenkant 2 breed en 3 hoog) en giet er een emmer water in. Minewire: leg stof van een hendel naar een lamp. Energie: zonnepaneel, kabel, elektrische lamp. Een batterij in hetzelfde net houdt de lamp ’s nachts aan.' }));
+      UI.show('Menu', ...nodes);
+    },
+
+    death() {
+      UI.open = 'death';
+      UI.show('Je bent uitgeschakeld', el('div', { className: 'row' }, button('Opnieuw beginnen bij het startpunt', () => { MF.respawn(); UI.close(); })));
+    }
+  };
+})();
+</script>
+<script>
+// ===== js/input.js =====
+// Besturing: touch (joystick, kijken, knoppen) en toetsenbord/muis.
+(() => {
+  const $ = id => document.getElementById(id);
+  const keys = {};
+  let stickId = null, lookId = null, last = null, tapStart = 0, moved = 0, stick = { x: 0, y: 0 }, placeRepeat;
+  const P = () => MF.player;
+  const active = () => MF.state.running && !MF.state.paused;
+
+  function look(dx, dy, s) {
+    P().yaw -= dx * s;
+    P().pitch = Math.max(-1.55, Math.min(1.55, P().pitch - dy * s));
+  }
+  function moveFromKeys() {
+    const x = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+    const y = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
+    const len = Math.hypot(x, y) || 1;
+    P().move.x = stickId !== null ? stick.x : x / len;
+    P().move.y = stickId !== null ? stick.y : y / len;
+  }
+
+  // Knop die werkt zolang je hem vasthoudt (meerdere vingers tegelijk).
+  function hold(id, on, off) {
+    const b = $(id);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch (_) {} if (active()) on(); });
+    for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(type, off);
+  }
+
+  MF.input = {
+    reset() {
+      for (const k in keys) delete keys[k];
+      stickId = lookId = null; stick = { x: 0, y: 0 };
+      $('knob').style.transform = '';
+      const p = P(); p.move.x = p.move.y = 0; p.jump = p.down = p.breaking = false;
+      clearInterval(placeRepeat);
+    },
+    init(canvas) {
+      if (matchMedia('(pointer: coarse)').matches) document.body.classList.add('touch');
+      addEventListener('pointerdown', e => { if (e.pointerType === 'touch') document.body.classList.add('touch'); }, true);
+
+      const pad = $('stick'), knob = $('knob');
+      const steer = e => {
+        const r = pad.getBoundingClientRect();
+        let x = (e.clientX - r.left - r.width / 2) / 46, y = (e.clientY - r.top - r.height / 2) / 46;
+        const len = Math.hypot(x, y);
+        if (len > 1) { x /= len; y /= len; }
+        stick = { x, y: -y };
+        knob.style.transform = `translate(${x * 40}px,${y * 40}px)`;
+        moveFromKeys();
+      };
+      pad.addEventListener('pointerdown', e => { e.preventDefault(); stickId = e.pointerId; try { pad.setPointerCapture(e.pointerId); } catch (_) {} steer(e); });
+      pad.addEventListener('pointermove', e => { if (e.pointerId === stickId) steer(e); });
+      const release = e => { if (e.pointerId === stickId) { stickId = null; stick = { x: 0, y: 0 }; knob.style.transform = ''; moveFromKeys(); } };
+      pad.addEventListener('pointerup', release); pad.addEventListener('pointercancel', release);
+
+      // Slepen over het scherm = kijken; korte tik = bouwen/gebruiken.
+      canvas.addEventListener('pointerdown', e => {
+        if (!active()) return;
+        if (e.pointerType === 'mouse') {
+          if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+            const r = canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {});
+          }
+          if (e.button === 0) P().breaking = true;
+          if (e.button === 2) P().use();
+        }
+        if (lookId === null) { lookId = e.pointerId; last = [e.clientX, e.clientY]; tapStart = performance.now(); moved = 0; }
+      });
+      addEventListener('pointermove', e => {
+        if (!active()) return;
+        if (document.pointerLockElement === canvas) return look(e.movementX, e.movementY, 0.0023);
+        if (e.pointerId !== lookId) return;
+        const dx = e.clientX - last[0], dy = e.clientY - last[1];
+        last = [e.clientX, e.clientY]; moved += Math.abs(dx) + Math.abs(dy);
+        look(dx, dy, 0.0055);
+      });
+      const end = e => {
+        if (e.pointerType === 'mouse' && e.button === 0) P().breaking = false;
+        if (e.pointerId !== lookId) return;
+        lookId = null;
+        if (e.type === 'pointerup' && e.pointerType === 'touch' && moved < 12 && performance.now() - tapStart < 250 && active()) P().use();
+      };
+      addEventListener('pointerup', end); addEventListener('pointercancel', end);
+      addEventListener('contextmenu', e => e.preventDefault());
+
+      hold('btn-jump', () => (P().jump = true), () => (P().jump = false));
+      hold('btn-down', () => (P().down = true), () => (P().down = false));
+      hold('btn-break', () => (P().breaking = true), () => (P().breaking = false));
+      hold('btn-place', () => { P().use(); clearInterval(placeRepeat); placeRepeat = setInterval(() => active() && P().use(), 320); }, () => clearInterval(placeRepeat));
+      hold('btn-use', () => P().use(), () => {});
+      $('btn-inv').addEventListener('click', () => (MF.ui.open === 'inventory' ? MF.ui.close() : !P().dead && MF.ui.inventory()));
+      $('btn-menu').addEventListener('click', () => !P().dead && MF.ui.menu());
+
+      addEventListener('keydown', e => {
+        if (!MF.state.running) return;
+        if (e.code === 'KeyE' && !P().dead) { MF.ui.open ? MF.ui.close() : MF.ui.inventory(); return; }
+        if (e.code === 'Escape' && !P().dead) { MF.ui.open ? MF.ui.close() : MF.ui.menu(); return; }
+        if (!active()) return;
+        if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+        keys[e.code] = true;
+        if (/^Digit[1-9]$/.test(e.code)) MF.ui.select(Number(e.code[5]) - 1);
+        if (e.code === 'KeyF' && MF.state.mode === 'creative') { P().fly = !P().fly; MF.ui.toast(P().fly ? 'Vliegen aan' : 'Vliegen uit'); }
+        if (e.code === 'Space') P().jump = true;
+        if (e.code.startsWith('Shift')) P().down = true;
+        moveFromKeys();
+      });
+      addEventListener('keyup', e => {
+        delete keys[e.code];
+        if (e.code === 'Space') P().jump = false;
+        if (e.code.startsWith('Shift')) P().down = false;
+        moveFromKeys();
+      });
+      addEventListener('wheel', e => { if (active()) MF.ui.select((P().sel + (e.deltaY > 0 ? 1 : 8)) % 9); }, { passive: true });
+      addEventListener('blur', () => MF.input.reset());
+    }
+  };
+})();
+</script>
+<script>
+// ===== js/main.js =====
+// Start, lucht, weer, dimensiereizen, opslaan en de spelloop.
+(() => {
+  const $ = id => document.getElementById(id);
+  const SAVE = 'mineflaft4-save-v2';
+  let renderer, scene, camera, sunLight, hemi, sunMesh, moonMesh, clouds, rain, shadowFloor, outline, dome, stars, lastTime = 0, fpsT = 0, frames = 0, fps = 0, autosave = 0;
+  const S = MF.state, P = MF.player, W = MF.world;
+
+  function initScene() {
+    const canvas = $('game');
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x8fc4ff);
+    scene.fog = new THREE.Fog(0x8fc4ff, 30, 70);
+    camera = new THREE.PerspectiveCamera(75, 1, 0.08, 400);
+    camera.rotation.order = 'YXZ';
+    hemi = new THREE.HemisphereLight(0xdde8ff, 0x55483a, 0.7);
+    sunLight = new THREE.DirectionalLight(0xfff0d8, 0.7);
+    sunLight.shadow.mapSize.set(1024, 1024);
+    Object.assign(sunLight.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 80 });
+    scene.add(hemi, sunLight, sunLight.target);
+    const sq = (size, color) => new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ color, fog: false }));
+    sunMesh = sq(14, 0xfff2b0); moonMesh = sq(9, 0xdfe6ff);
+    scene.add(sunMesh, moonMesh);
+    for (const [mesh, inner, outer] of [[sunMesh, '#fffef0', 'rgba(255,190,90,'], [moonMesh, '#eef2ff', 'rgba(140,170,255,']]) {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+      const g = cv.getContext('2d'), gr = g.createRadialGradient(64, 64, 8, 64, 64, 64);
+      gr.addColorStop(0, inner); gr.addColorStop(0.28, inner); gr.addColorStop(0.34, outer + '0.55)'); gr.addColorStop(1, outer + '0)');
+      g.fillStyle = gr; g.fillRect(0, 0, 128, 128);
+      mesh.material.map = new THREE.CanvasTexture(cv); mesh.material.color.set(0xffffff); mesh.material.transparent = true; mesh.material.depthWrite = false; mesh.scale.setScalar(2.6);
+    }
+    dome = new THREE.Mesh(new THREE.SphereGeometry(300, 24, 16), new THREE.ShaderMaterial({
+      side: THREE.BackSide, depthWrite: false,
+      uniforms: { horizon: { value: new THREE.Color() }, zenith: { value: new THREE.Color() } },
+      vertexShader: 'varying vec3 d; void main(){ d = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      fragmentShader: 'uniform vec3 horizon; uniform vec3 zenith; varying vec3 d; void main(){ gl_FragColor = vec4(mix(horizon, zenith, pow(clamp(d.y,0.0,1.0), 0.6)), 1.0); }'
+    }));
+    dome.renderOrder = -2; dome.frustumCulled = false;
+    const sp = [];
+    for (let i = 0; i < 600; i++) { const a = MF.hash(i, 8, 1) * 6.283, h = 0.05 + MF.hash(i, 8, 2) * 0.95, q = Math.sqrt(1 - h * h); sp.push(Math.cos(a) * q * 280, h * 280, Math.sin(a) * q * 280); }
+    const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sp, 3));
+    stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false, transparent: true, depthWrite: false }));
+    stars.renderOrder = -1; stars.frustumCulled = false;
+    scene.add(dome, stars);
+    clouds = new THREE.Group();
+    const cm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, depthWrite: false, fog: false });
+    const puff = new THREE.SphereGeometry(1, 10, 6);
+    for (let i = 0; i < 28; i++) {
+      const group = new THREE.Group();
+      for (let j = 0; j < 5; j++) {
+        const c = new THREE.Mesh(puff, cm);
+        c.position.set((j - 2) * 4.5, MF.hash(i, j, 5) * 1.5, (MF.hash(i, j, 6) - 0.5) * 7);
+        c.scale.set(5 + MF.hash(i, j, 7) * 4, 1.6 + MF.hash(i, j, 8) * 1.4, 4 + MF.hash(i, j, 9) * 3);
+        group.add(c);
+      }
+      group.position.set(MF.hash(i, 3, 3) * 240 - 120, MF.HEIGHT + 8, MF.hash(i, 4, 4) * 240 - 120);
+      clouds.add(group);
+    }
+    scene.add(clouds);
+    const drops = new Float32Array(700 * 6);
+    for (let i = 0; i < 700; i++) {
+      const x = Math.random() * 30 - 15, y = Math.random() * 20, z = Math.random() * 30 - 15;
+      drops.set([x, y, z, x, y - 0.5, z], i * 6);
+    }
+    const rg = new THREE.BufferGeometry();
+    rg.setAttribute('position', new THREE.BufferAttribute(drops, 3));
+    rain = new THREE.LineSegments(rg, new THREE.LineBasicMaterial({ color: 0xaac4e8, transparent: true, opacity: 0.6 }));
+    rain.frustumCulled = false;
+    scene.add(rain);
+    // Onzichtbaar vlak onder wezens dat alleen hun schaduw toont.
+    shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(1.8, 1.8), new THREE.ShadowMaterial({ opacity: 0.35 }));
+    shadowFloor.rotation.x = -Math.PI / 2;
+    const floors = [];
+    for (let i = 0; i < 12; i++) { const f = shadowFloor.clone(); f.receiveShadow = true; f.visible = false; scene.add(f); floors.push(f); }
+    shadowFloor = floors;
+    outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.004, 1.004, 1.004)), new THREE.LineBasicMaterial({ color: 0x111111 }));
+    scene.add(outline);
+    W.init(scene);
+    MF.entities.init(scene);
+    MF.physics.init(scene);
+    MF.input.init(canvas);
+    const resize = () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+    addEventListener('resize', resize);
+    resize();
+    MF.setShadows(S.shadows !== false);
+  }
+
+  MF.setShadows = on => {
+    S.shadows = on;
+    renderer.shadowMap.enabled = on;
+    sunLight.castShadow = on;
+    shadowFloor.forEach(f => { f.material.needsUpdate = true; if (!on) f.visible = false; });
+  };
+
+  function findGround(x, z) {
+    for (let y = MF.HEIGHT - 2; y > 0; y--) if (W.block(x, y, z).solid && !W.block(x, y, z).name.endsWith('leaves')) return y + 1;
+    return null;
+  }
+
+  // Bouwt de 3x3 chunks rond een punt meteen, zodat de speler niet door de grond valt.
+  function prepare(x, z) {
+    const cx = Math.floor(x / MF.CHUNK), cz = Math.floor(z / MF.CHUNK);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) W.build(W.chunk(cx + dx, cz + dz));
+  }
+
+  // Zoekt een droge startplek in de overwereld.
+  function spawnPoint() {
+    for (let i = 0; i < 60; i++) {
+      const x = 8 + i * 13, z = 8 + (i % 5) * 11, h = MF.dimensions.overworld.surface(x, z);
+      if (h > MF.SEA + 1 && h < 48) return [x + 0.5, z + 0.5];
+    }
+    return [8.5, 8.5];
+  }
+
+  function placeAt(x, z) {
+    prepare(x, z);
+    const y = findGround(Math.floor(x), Math.floor(z));
+    P.pos.set(x, y === null ? MF.HEIGHT : y + 0.05, z);
+    P.vel.set(0, 0, 0);
+  }
+
+  function returnPortal(x, y, z) {
+    for (let i = -1; i <= 2; i++) {
+      W.set(x + i, y - 1, z, 'glowstone'); W.set(x + i, y + 3, z, 'glowstone');
+      for (let j = 0; j < 3; j++) W.set(x + i, y + j, z, i === -1 || i === 2 ? 'glowstone' : 'aether_portal');
+    }
+  }
+
+  MF.travel = (id, viaPortal) => {
+    if (id === W.dim) return;
+    MF.entities.clear();
+    MF.physics.clear();
+    const from = W.dim;
+    S.positions = S.positions || {};
+    S.positions[from] = P.pos.toArray();
+    W.reset();
+    W.dim = id;
+    MF.wire.rebuild();
+    const back = S.positions[id];
+    if (back && back.length === 3 && back[1] > 0) { prepare(back[0], back[2]); P.pos.fromArray(back); P.vel.set(0, 0, 0); }
+    else placeAt(...(id === 'aether' ? [0.5, 0.5] : spawnPoint()));
+    if (viaPortal && id === 'aether' && !back) {
+      const x = Math.floor(P.pos.x), y = Math.floor(P.pos.y), z = Math.floor(P.pos.z) + 3;
+      returnPortal(x, y, z);
+    }
+    P.portalTime = -4;
+    MF.ui.toast(MF.dimensions[id].label);
+  };
+
+  MF.respawn = () => {
+    if (W.dim !== 'overworld') MF.travel('overworld');
+    MF.entities.clear();
+    placeAt(...spawnPoint());
+    P.hp = 20; P.air = 10; P.dead = false; MF.ui.stats();
+  };
+
+  MF.save = () => {
+    try {
+      localStorage.setItem(SAVE, JSON.stringify({
+        version: 1, seed: S.seed, mode: S.mode, time: S.time, dim: W.dim, edits: W.edits, meta: W.meta, positions: S.positions,
+        player: { pos: P.pos.toArray(), yaw: P.yaw, pitch: P.pitch, hp: P.hp, inv: P.inv, sel: P.sel }
+      }));
+      return true;
+    } catch (e) { return false; }
+  };
+  const readSave = () => { try { return JSON.parse(localStorage.getItem(SAVE)); } catch (e) { return null; } };
+
+  function updateSky(dt) {
+    const dim = MF.dimensions[W.dim], p = P.pos;
+    S.time = (S.time + dt / 480) % 1; // een dag duurt 8 minuten
+    const angle = S.time * Math.PI * 2, height = Math.sin(angle);
+    const day = Math.max(0, Math.min(1, height * 2.5 + 0.5));
+    if (dim.weather) {
+      S.weatherTimer = (S.weatherTimer === undefined ? 150 : S.weatherTimer) - dt;
+      if (S.weatherTimer <= 0) { S.raining = !S.raining; S.weatherTimer = S.raining ? 50 + Math.random() * 40 : 150 + Math.random() * 200; }
+    } else S.raining = false;
+    const color = new THREE.Color(dim.sky.night).lerp(new THREE.Color(dim.sky.day), day);
+    color.lerp(new THREE.Color(dim.sky.dusk), Math.max(0, 1 - Math.abs(height) * 3.5) * 0.6);
+    if (S.raining) color.lerp(new THREE.Color(0x56616e), 0.6 * Math.max(0.3, day));
+    const under = W.block(Math.floor(p.x), Math.floor(p.y + 1.62), Math.floor(p.z));
+    let near = S.renderDist * 16 * 0.55, far = S.renderDist * 16 * 0.98;
+    if (under.fluid === 'water') { color.set(0x0d3568).multiplyScalar(0.3 + 0.7 * day); near = 2; far = 24; }
+    if (under.fluid === 'lava') { color.set(0xd04a08); near = 0.2; far = 3; }
+    $('water-tint').hidden = under.fluid !== 'water';
+    scene.background.copy(color);
+    const zenith = color.clone();
+    if (!under.fluid) zenith.multiply(new THREE.Color(0.5, 0.68, 0.96));
+    dome.material.uniforms.horizon.value.copy(color); dome.material.uniforms.zenith.value.copy(zenith);
+    dome.position.copy(p); stars.position.copy(p);
+    stars.material.opacity = S.raining || under.fluid ? 0 : Math.max(0, 1 - day * 1.6);
+    W.uniforms.eye.value.copy(camera.position);
+    scene.fog.color.copy(color); scene.fog.near = near; scene.fog.far = far;
+    const sun = (W.dim === 'aether' ? 0.45 + 0.6 * day : 0.16 + 0.89 * day) * (S.raining ? 0.75 : 1);
+    W.uniforms.sun.value = sun; W.uniforms.fogColor.value.copy(color);
+    W.uniforms.fogNear.value = near; W.uniforms.fogFar.value = far; W.uniforms.time.value += dt;
+    hemi.intensity = 0.25 + 0.55 * sun;
+    sunLight.intensity = 0.15 + 0.6 * day;
+    sunLight.position.set(p.x + Math.cos(angle) * 20, p.y + Math.max(8, Math.abs(height) * 30), p.z + 8);
+    sunLight.target.position.copy(p);
+    for (const [mesh, sign] of [[sunMesh, 1], [moonMesh, -1]]) {
+      mesh.position.set(p.x + Math.cos(angle) * 180 * sign, p.y + height * 180 * sign, p.z - 40);
+      mesh.lookAt(camera.position);
+      mesh.visible = !S.raining && under.fluid !== 'water';
+    }
+    clouds.position.set(Math.round(p.x / 240) * 240 + ((performance.now() / 700) % 40), W.dim === 'aether' ? -68 : 0, Math.round(p.z / 240) * 240);
+    // Regen alleen onder open hemel.
+    let open = true;
+    for (let y = Math.floor(p.y + 2); y < MF.HEIGHT && open; y++) if (W.block(Math.floor(p.x), y, Math.floor(p.z)).solid) open = false;
+    rain.visible = S.raining && open && under.fluid !== 'water';
+    if (rain.visible) {
+      const a = rain.geometry.attributes.position.array;
+      for (let i = 0; i < a.length; i += 6) {
+        a[i + 1] -= dt * 18;
+        if (a[i + 1] < 0) a[i + 1] += 20;
+        a[i + 4] = a[i + 1] - 0.5;
+      }
+      rain.geometry.attributes.position.needsUpdate = true;
+      rain.position.set(p.x, p.y - 4, p.z);
+    }
+    MF.audio.ambient(S.raining ? (open ? 1 : 0.3) : 0, W.dim === 'aether' ? 0.8 : Math.max(0, (p.y - 40) / 30) + 0.08, day > 0.8 && !S.raining && open, dt);
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (now - lastTime) / 1000 || 0.016);
+    lastTime = now;
+    if (!S.running) return;
+    W.update(P.pos.x, P.pos.z, 1);
+    if (!S.paused) {
+      P.update(dt);
+      MF.entities.update(dt);
+      MF.physics.update(dt);
+      MF.wire.update(dt);
+      updateSky(dt);
+      autosave += dt;
+      if (autosave > 30) { autosave = 0; if (!P.dead) MF.save(); }
+    }
+    camera.position.copy(P.eye());
+    camera.rotation.set(P.pitch, P.yaw, 0);
+    shadowFloor.forEach((f, i) => {
+      const m = MF.entities.list[i];
+      f.visible = !!(S.shadows && m && m.onGround);
+      if (f.visible) f.position.set(m.pos.x, m.pos.y + 0.02, m.pos.z);
+    });
+    const hit = W.raycast(P.eye(), P.dir(), 6);
+    outline.visible = !!hit;
+    if (hit) { outline.position.set(hit.x + 0.5, hit.y + 0.5, hit.z + 0.5); outline.scale.setScalar(1 + P.breakProgress * 0.06); }
+    frames++; fpsT += dt;
+    if (fpsT > 0.5) {
+      fps = Math.round(frames / fpsT); frames = 0; fpsT = 0;
+      const dim = MF.dimensions[W.dim];
+      $('info').textContent = `Mineflaft 4 · ${fps} fps\n${dim.label}${dim.biomeAt ? ' · ' + dim.biomeAt(Math.floor(P.pos.x), Math.floor(P.pos.z)) : ''}\n${Math.floor(P.pos.x)} ${Math.floor(P.pos.y)} ${Math.floor(P.pos.z)}`;
+    }
+    renderer.render(scene, camera);
+  }
+
+  function start(mode, save) {
+    try {
+      if (!renderer) initScene();
+      MF.audio.start();
+      MF.entities.clear(); MF.physics.clear(); W.reset();
+      S.seed = save ? save.seed : 1 + Math.floor(Math.random() * 100000);
+      S.mode = save ? save.mode : mode;
+      S.time = save ? save.time : 0.12;
+      S.positions = (save && save.positions) || {};
+      W.edits = (save && save.edits) || {};
+      W.meta = (save && save.meta) || {};
+      W.dim = (save && save.dim) || 'overworld';
+      MF.wire.rebuild();
+      P.clearInventory();
+      P.dead = false; P.hp = 20; P.air = 10; P.fly = false;
+      if (save) {
+        const s = save.player;
+        P.inv = s.inv; P.sel = s.sel; P.yaw = s.yaw; P.pitch = s.pitch; P.hp = s.hp || 20;
+        prepare(s.pos[0], s.pos[2]);
+        P.pos.fromArray(s.pos);
+      } else {
+        P.yaw = 0; P.pitch = -0.15; P.sel = 0;
+        placeAt(...spawnPoint());
+        const kit = mode === 'creative'
+          ? ['grass', 'planks', 'glowstone', 'water_bucket', 'wire', 'lever', 'lamp', 'beetle_egg', 'boom']
+          : ['wood_pickaxe', 'wood_sword', 'torch', 'apple'];
+        kit.forEach((id, i) => (P.inv[i] = { id, n: mode === 'creative' ? 1 : id === 'torch' ? 8 : id === 'apple' ? 3 : 1 }));
+      }
+      $('start').hidden = true; $('hud').hidden = false;
+      S.running = true; S.paused = false;
+      MF.ui.hotbar(); MF.ui.stats();
+      MF.ui.toast(S.mode === 'creative' ? 'Creative: druk op Menu om te vliegen of te reizen' : 'Hak eerst een boom om');
+    } catch (e) {
+      $('error').textContent = 'Starten mislukt: ' + e.message;
+      console.error(e);
+    }
+  }
+
+  if (!window.THREE) { $('error').textContent = 'Three.js kon niet laden. Controleer je internetverbinding.'; return; }
+  document.querySelectorAll('[data-start]').forEach(b => b.addEventListener('click', () => start(b.dataset.start)));
+  const saved = readSave();
+  if (saved) { $('btn-continue').hidden = false; $('btn-continue').onclick = () => start(saved.mode, saved); }
+  addEventListener('pagehide', () => { if (S.running && !P.dead) MF.save(); });
+  requestAnimationFrame(frame);
+})();
+</script>
